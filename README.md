@@ -74,7 +74,7 @@ cmd //c "scripts\tauri.bat" dev                     # tauri 子命令
 
 ## 图标
 
-`assets/app-icon.png` 是图标源文件（1254×1254、透明背景）。改图标后重新生成并打包：
+`assets/app-icon.png` 是图标源文件（50×50、透明背景）。改图标后重新生成并打包：
 
 ```bash
 pnpm tauri icon assets/app-icon.png
@@ -82,6 +82,8 @@ pnpm tauri build
 ```
 
 `src-tauri/icons/` 下所有尺寸（含 `.ico`/`.icns`）由该命令生成，不要手改。去掉 `android/`、`ios/` 两个目录（本项目不做移动端）。
+
+源图只有 50×50，256 及以上的帧由放大得到，边缘偏软；换成更大的正方形源图重新生成即可变清晰。
 
 ## 结构
 
