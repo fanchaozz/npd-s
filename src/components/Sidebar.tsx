@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MenuItem } from "./ContextMenu";
+import { useFileDrag } from "../lib/useFileDrag";
 import type { AppData } from "../types";
 
 interface SidebarProps {
@@ -35,8 +36,8 @@ export function Sidebar(props: SidebarProps) {
   const [draftName, setDraftName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [draftPath, setDraftPath] = useState<string | undefined>(undefined);
+  const fileDrag = useFileDrag((path, groupId) => props.onAddToGroup(groupId, path));
 
   useEffect(() => {
     if (props.createRequest.token === 0) return;
@@ -79,15 +80,14 @@ export function Sidebar(props: SidebarProps) {
     <li key={`${groupId ?? "recent"}-${path}`}>
       <button
         type="button"
-        draggable
         className={`file-row${activePath === path ? " active" : ""}`}
         title={path}
-        onClick={() => props.onOpen(path)}
-        onContextMenu={(event) => props.onMenu(event, fileMenu(path, groupId))}
-        onDragStart={(event) => {
-          event.dataTransfer.setData("text/plain", path);
-          event.dataTransfer.effectAllowed = "copy";
+        onPointerDown={(event) => fileDrag.startDrag(event, path)}
+        onClick={() => {
+          if (fileDrag.consumedClick()) return;
+          props.onOpen(path);
         }}
+        onContextMenu={(event) => props.onMenu(event, fileMenu(path, groupId))}
       >
         <span className="file-name">{baseName(path)}</span>
         <span className="file-dir">{dirName(path)}</span>
@@ -129,19 +129,8 @@ export function Sidebar(props: SidebarProps) {
             return (
               <div
                 key={group.id}
-                className={`group${dropTarget === group.id ? " drop-target" : ""}`}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "copy";
-                  setDropTarget(group.id);
-                }}
-                onDragLeave={() => setDropTarget((current) => (current === group.id ? null : current))}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const path = event.dataTransfer.getData("text/plain");
-                  setDropTarget(null);
-                  if (path) props.onAddToGroup(group.id, path);
-                }}
+                data-group-id={group.id}
+                className={`group${fileDrag.drag?.targetGroupId === group.id ? " drop-target" : ""}`}
               >
                 <header
                   className="group-head"
@@ -216,6 +205,15 @@ export function Sidebar(props: SidebarProps) {
           )}
         </section>
       </div>
+
+      {fileDrag.drag && (
+        <div
+          className="drag-ghost"
+          style={{ left: fileDrag.drag.x + 14, top: fileDrag.drag.y + 10 }}
+        >
+          {baseName(fileDrag.drag.path)}
+        </div>
+      )}
     </div>
   );
 }

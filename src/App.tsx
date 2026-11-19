@@ -44,6 +44,7 @@ export default function App() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{ token: number; path?: string }>({ token: 0 });
+  const [osDrop, setOsDrop] = useState(false);
 
   const views = useRef(new Map<string, EditorView>());
   const opening = useRef(new Set<string>());
@@ -259,6 +260,34 @@ export default function App() {
         for (const path of paths) void openPath(path);
       })
       .catch(() => undefined);
+  }, [openPath]);
+
+  useEffect(() => {
+    if (!ipc.isDesktop) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    import("@tauri-apps/api/webview")
+      .then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent(async (event) => {
+          const payload = event.payload;
+          if (payload.type === "drop") {
+            setOsDrop(false);
+            const files = await ipc.filterFiles(payload.paths).catch(() => payload.paths);
+            for (const path of files) void openPath(path);
+            return;
+          }
+          setOsDrop(payload.type !== "leave");
+        }),
+      )
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch((error) => setNotice(`系统拖放不可用：${String(error)}`));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }, [openPath]);
 
   useEffect(() => {
@@ -486,6 +515,12 @@ export default function App() {
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      )}
+
+      {osDrop && (
+        <div className="drop-overlay">
+          <div className="drop-overlay-inner">松开以打开文件</div>
+        </div>
       )}
 
       {notice && (

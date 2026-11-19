@@ -45,6 +45,14 @@ fn highlight_text(path: String, text: String) -> highlight::Highlight {
 }
 
 #[tauri::command]
+fn filter_files(paths: Vec<String>) -> Vec<String> {
+    paths
+        .into_iter()
+        .filter(|p| Path::new(p).is_file())
+        .collect()
+}
+
+#[tauri::command]
 fn mtimes(paths: Vec<String>) -> Vec<Option<u64>> {
     paths
         .iter()
@@ -114,6 +122,7 @@ pub fn run() {
             read_file,
             save_file,
             highlight_text,
+            filter_files,
             mtimes,
             record_open,
             forget_recent,

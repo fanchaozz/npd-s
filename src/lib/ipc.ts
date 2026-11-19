@@ -40,6 +40,11 @@ export async function highlightText(path: string, text: string): Promise<Highlig
     : (await mock()).mockHighlight(path, text);
 }
 
+/** Drops directories and missing paths, so only openable files reach the tabs. */
+export async function filterFiles(paths: string[]): Promise<string[]> {
+  return internals ? call<string[]>("filter_files", { paths }) : paths;
+}
+
 export async function mtimes(paths: string[]): Promise<(number | null)[]> {
   return internals ? call<(number | null)[]>("mtimes", { paths }) : (await mock()).mockMtimes(paths);
 }
