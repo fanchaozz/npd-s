@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use npd_core::{drafts, files, highlight, Data, DraftStore, LanguageInfo, Store};
+use npd_core::{drafts, files, format, highlight, Data, DraftStore, LanguageInfo, Store};
 use tauri::{Manager, State};
 
 struct AppState {
@@ -43,6 +43,11 @@ fn save_file(
 #[tauri::command]
 fn highlight_text(path: String, text: String, language: Option<String>) -> highlight::Highlight {
     highlight::highlight(&path, &text, language.as_deref())
+}
+
+#[tauri::command]
+fn format_text(path: String, text: String, language: Option<String>) -> Result<String, String> {
+    format::format(&path, &text, language.as_deref())
 }
 
 #[tauri::command]
@@ -159,6 +164,7 @@ pub fn run() {
             save_file,
             highlight_text,
             languages,
+            format_text,
             save_file_as,
             draft_list,
             draft_save,

@@ -76,6 +76,89 @@ fn registry() -> &'static Vec<LangSpec> {
     REGISTRY.get_or_init(builtin)
 }
 
+/// Guesses a language from the text itself, used when the path gives no hint.
+fn sniff(text: &str) -> Option<&'static str> {
+    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let head: String = trimmed.chars().take(400).collect();
+    let lower = head.to_ascii_lowercase();
+
+    if (lower.starts_with('{') || lower.starts_with('['))
+        && serde_json::from_str::<serde_json::Value>(trimmed).is_ok()
+    {
+        return Some("json");
+    }
+    if lower.starts_with("<?xml") {
+        return Some("xml");
+    }
+    if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+        return Some("html");
+    }
+    if lower.starts_with("<%") {
+        return Some("jsp");
+    }
+    if lower.starts_with("package ") || lower.contains("public class ") || lower.starts_with("import java") {
+        return Some("java");
+    }
+    if lower.starts_with("def ") || lower.starts_with("async def ") || lower.starts_with("from ") {
+        return Some("python");
+    }
+    if lower.starts_with("# ") || lower.starts_with("## ") {
+        return Some("markdown");
+    }
+
+    let first_line = trimmed.lines().next().unwrap_or("").trim();
+    let plain_line = !first_line.contains(['{', '}', '<', '>']);
+    if plain_line && first_line.contains('=') {
+        return Some("properties");
+    }
+    None
+}
+
+enum Resolved {
+    Plain,
+    Special(&'static str),
+    Spec(&'static LangSpec),
+    Unsupported,
+}
+
+fn resolve(path: &str, language: Option<&str>, text: &str) -> Resolved {
+    let by_id = |id: &str| match id {
+        "plaintext" => Resolved::Plain,
+        "jsp" => Resolved::Special("jsp"),
+        "markdown" => Resolved::Special("markdown"),
+        other => registry()
+            .iter()
+            .find(|s| s.id == other)
+            .map(Resolved::Spec)
+            .unwrap_or(Resolved::Plain),
+    };
+
+    if let Some(forced) = language.filter(|l| !l.is_empty() && *l != "auto") {
+        return by_id(forced);
+    }
+
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    match ext.as_str() {
+        "jsp" => Resolved::Special("jsp"),
+        "md" | "markdown" => Resolved::Special("markdown"),
+        _ => match detect(path) {
+            Some(spec) => Resolved::Spec(spec),
+            None => match sniff(text) {
+                Some(id) => by_id(id),
+                None => Resolved::Unsupported,
+            },
+        },
+    }
+}
+
 fn detect(path: &str) -> Option<&'static LangSpec> {
     let base = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
     if base == "dockerfile" || base == "makefile" {
@@ -389,51 +472,25 @@ pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
         return empty("", Some("file_too_large"));
     }
 
-    let ext = Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
-
-    let forced = language.filter(|l| !l.is_empty() && *l != "auto");
-
     let mut names = Names(Vec::new());
     let mut spans: Vec<RawSpan> = Vec::new();
 
-    let id = match forced {
-        Some("plaintext") => return empty("plaintext", None),
-        Some("jsp") => {
+    let id = match resolve(path, language, text) {
+        Resolved::Plain => return empty("plaintext", None),
+        Resolved::Unsupported => return empty("", Some("unsupported")),
+        Resolved::Special("jsp") => {
             highlight_jsp(text, &mut names, &mut spans);
             "jsp"
         }
-        Some("markdown") => {
+        Resolved::Special("markdown") => {
             highlight_markdown(text, &mut names, &mut spans);
             "markdown"
         }
-        Some(other) => match registry().iter().find(|spec| spec.id == other) {
-            Some(spec) => {
-                run_spec(spec, text, &mut names, &mut spans);
-                spec.id
-            }
-            None => return empty("plaintext", None),
-        },
-        None => match ext.as_str() {
-            "jsp" => {
-                highlight_jsp(text, &mut names, &mut spans);
-                "jsp"
-            }
-            "md" | "markdown" => {
-                highlight_markdown(text, &mut names, &mut spans);
-                "markdown"
-            }
-            _ => match detect(path) {
-                Some(spec) => {
-                    run_spec(spec, text, &mut names, &mut spans);
-                    spec.id
-                }
-                None => return empty("", Some("unsupported")),
-            },
-        },
+        Resolved::Special(_) => return empty("plaintext", None),
+        Resolved::Spec(spec) => {
+            run_spec(spec, text, &mut names, &mut spans);
+            spec.id
+        }
     };
 
     let (spans, truncated) = normalize(spans);
@@ -451,5 +508,23 @@ pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
         captures: names.0,
         language: id.to_string(),
         skipped: truncated,
+    }
+}
+
+/// Resolved tree-sitter language for a path/language pair, if one applies.
+pub fn language_for(path: &str, language: Option<&str>, text: &str) -> Option<(Language, &'static str)> {
+    match resolve(path, language, text) {
+        Resolved::Spec(spec) => Some((spec.language.clone(), spec.id)),
+        _ => None,
+    }
+}
+
+/// Language id that auto detection settles on, for display purposes.
+pub fn resolve_id(path: &str, language: Option<&str>, text: &str) -> &'static str {
+    match resolve(path, language, text) {
+        Resolved::Plain => "plaintext",
+        Resolved::Special(id) => id,
+        Resolved::Spec(spec) => spec.id,
+        Resolved::Unsupported => "",
     }
 }

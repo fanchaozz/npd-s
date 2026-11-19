@@ -49,6 +49,13 @@ function highlightNote(highlight: Highlight): string | null {
   }
 }
 
+const FORMATTABLE = new Set(["json", "xml", "html"]);
+
+function canFormat(tab: Tab): boolean {
+  if (tab.docType !== "text") return false;
+  return FORMATTABLE.has(tab.language ?? tab.highlight?.language ?? "");
+}
+
 function readNumber(key: string, fallback: number): number {
   const raw = localStorage.getItem(key);
   const parsed = raw ? Number(raw) : NaN;
@@ -366,6 +373,87 @@ export default function App() {
     [requestHighlight, updateTab],
   );
 
+  const formatDocument = useCallback(async (id: string) => {
+    const tab = tabsRef.current.find((item) => item.id === id);
+    const view = views.current.get(id);
+    if (!tab || !view || tab.docType !== "text") return;
+
+    const text = view.state.doc.toString();
+    try {
+      const formatted = await ipc.formatText(tab.path ?? "untitled", text, tab.language);
+      if (formatted === text) {
+        setNotice("内容已经是格式化状态");
+        return;
+      }
+      const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: formatted } });
+      const target = Math.min(line, view.state.doc.lines);
+      view.dispatch({
+        selection: { anchor: view.state.doc.line(target).from },
+        scrollIntoView: true,
+      });
+      setNotice("已格式化");
+    } catch (error) {
+      setNotice(String(error));
+    }
+  }, []);
+
+  const editorMenu = useCallback(
+    (tab: Tab): MenuItem[] => {
+      const view = () => views.current.get(tab.id);
+      const paste = async () => {
+        const current = view();
+        if (!current) return;
+        current.focus();
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text) current.dispatch(current.state.replaceSelection(text));
+        } catch {
+          setNotice("剪贴板不可用，请用 Ctrl+V");
+        }
+      };
+
+      return [
+        {
+          label: "格式化文档  Ctrl+Shift+F",
+          disabled: !canFormat(tab),
+          onClick: () => void formatDocument(tab.id),
+        },
+        { label: "", separator: true },
+        {
+          label: "复制",
+          onClick: () => {
+            view()?.focus();
+            document.execCommand("copy");
+          },
+        },
+        {
+          label: "剪切",
+          onClick: () => {
+            view()?.focus();
+            document.execCommand("cut");
+          },
+        },
+        { label: "粘贴", onClick: () => void paste() },
+        {
+          label: "全选",
+          onClick: () => {
+            const current = view();
+            if (!current) return;
+            current.focus();
+            current.dispatch({ selection: { anchor: 0, head: current.state.doc.length } });
+          },
+        },
+        { label: "", separator: true },
+        {
+          label: tab.kind === "untitled" ? "保存到指定路径…" : "保存",
+          onClick: () => void saveTab(tab.id),
+        },
+      ];
+    },
+    [formatDocument, saveTab],
+  );
+
   const applyData = useCallback((promise: Promise<AppData>) => {
     promise.then(setData).catch((error) => setNotice(String(error)));
   }, []);
@@ -520,6 +608,13 @@ export default function App() {
         return;
       }
       const key = event.key.toLowerCase();
+      if (key === "f") {
+        if (!event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (activeId) void formatDocument(activeId);
+        return;
+      }
       if (!["s", "n", "o", "b", "w"].includes(key)) return;
 
       // Capture phase + stopPropagation: otherwise the board canvas swallows
@@ -547,7 +642,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeId, closeTab, newBoard, newFile, pickAndOpen, saveTab]);
+  }, [activeId, closeTab, formatDocument, newBoard, newFile, pickAndOpen, saveTab]);
 
   const startResize = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -631,7 +726,14 @@ export default function App() {
             onClose={(id) => void closeTab(id)}
           />
 
-          <div className="editor-area">
+          <div
+            className="editor-area"
+            onContextMenu={(event) => {
+              if (!activeTab || activeTab.status !== "ready" || activeTab.docType !== "text") return;
+              event.preventDefault();
+              setMenu({ x: event.clientX, y: event.clientY, items: editorMenu(activeTab) });
+            }}
+          >
             {tabs.length === 0 && (
               <div className="welcome">
                 <h1>npd-s</h1>

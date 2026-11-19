@@ -55,6 +55,16 @@ export async function saveFileAs(
     : (await mock()).mockSave(path, text, 0, true);
 }
 
+export async function formatText(
+  path: string,
+  text: string,
+  language: string | null,
+): Promise<string> {
+  return internals
+    ? call<string>("format_text", { path, text, language })
+    : (await mock()).mockFormatText(path, text, language);
+}
+
 export async function languages(): Promise<LanguageInfo[]> {
   return internals ? call<LanguageInfo[]>("languages") : (await mock()).mockLanguages();
 }

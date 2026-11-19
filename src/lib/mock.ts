@@ -238,6 +238,19 @@ export async function mockLanguages(): Promise<LanguageInfo[]> {
   ];
 }
 
+export async function mockFormatText(
+  path: string,
+  text: string,
+  language: string | null,
+): Promise<string> {
+  const kind = language ?? path.split(".").pop() ?? "";
+  if (kind === "json" || path.endsWith(".json")) {
+    return `${JSON.stringify(JSON.parse(text), null, 2)}
+`;
+  }
+  throw new Error("该文件类型暂不支持格式化（浏览器调试模式仅支持 JSON）");
+}
+
 const DRAFTS_KEY = "npds.mock.drafts";
 
 export async function mockDraftList(): Promise<Draft[]> {

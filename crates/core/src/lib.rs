@@ -1,4 +1,5 @@
 pub mod drafts;
+pub mod format;
 pub mod files;
 pub mod highlight;
 pub mod store;
