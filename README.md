@@ -7,6 +7,7 @@
 - **打开方式**：系统文件对话框（`Ctrl+O`）、从资源管理器把文件拖进窗口、或命令行参数 `npd-s.exe <路径>`（启动时打开，可传多个）。
 - **新建文件**：`Ctrl+N` 建空白标签；未保存前没有路径，`Ctrl+S` 弹另存为对话框，写到指定路径后自动转为普通文件标签并记入最近文件。
 - **语言切换**：状态栏右侧下拉框可手动指定语法高亮语言（自动 / 纯文本 / 各内置语言），与文件扩展名无关，便于给 `.txt`、`.conf` 之类套用 Java、JSON 等配色。
+- **画板文件**：`.excalidraw` 文件用 Excalidraw 画板打开（`Ctrl+Shift+N` 新建画板），编辑、保存、另存为、草稿恢复与文本文件走同一套流程。
 - **草稿恢复**：新建未保存的标签会以 300ms 防抖持续落盘，关闭应用后重开自动恢复（含内容、语言选择、未保存标记）；显式关闭标签或另存成功后草稿即删除。
 - **语法高亮**：tree-sitter 解析，token 以 `Decoration.mark` 叠加到编辑器，配色走 CSS 变量，跟随系统明暗主题。
 - **侧边栏**：近期文件（按最近打开时间倒序）+ 自定义分组；文件可拖入分组，或右键"添加到分组"；分组可折叠、重命名、删除；侧边栏可整体隐藏（`Ctrl+B`）且宽度可拖拽。
@@ -23,6 +24,7 @@
 | `Ctrl+S` | 保存当前标签 |
 | `Ctrl+B` | 显示/隐藏侧边栏 |
 | `Ctrl+N` | 新建文件 |
+| `Ctrl+Shift+N` | 新建画板 |
 | `Ctrl+Shift+S` | 另存为 |
 | `Ctrl+W` | 关闭当前标签 |
 | `Ctrl+F` | 编辑器内查找（CodeMirror 内置） |
@@ -43,6 +45,15 @@
 | YAML | `.yaml` `.yml` | tree-sitter-yaml |
 
 未识别的扩展名按纯文本打开，状态栏会提示"该文件类型暂无语法高亮"。
+
+## 画板
+
+`.excalidraw` 走 Excalidraw 0.18（MIT）画布，而不是代码编辑器：
+
+- 场景以标准 `.excalidraw` JSON 保存，与 excalidraw.com 互通
+- 只有元素变化才标记未保存（平移/缩放不算），保存时从画布取当前场景，无需等待防抖
+- 手绘字体离线可用：构建时把 `node_modules/@excalidraw/excalidraw/dist/prod/fonts`（14MB）复制到 `public/excalidraw/fonts`，并设置 `window.EXCALIDRAW_ASSET_PATH`，`public/excalidraw/` 不入库
+- 画板组件懒加载，只在打开画板标签时下载对应 chunk，文本编辑不受影响
 
 **为什么 JSP 要单独处理**：直接用 HTML grammar 解析 JSP 会产生大量 error node（`<% %>` 破坏标签结构）。做法是把脚本块原地替换成空格（保留字节偏移与换行），HTML 解析结果因此仍对齐原文，脚本块内部再用 Java grammar 单独解析，两套 span 合并。
 
@@ -106,7 +117,8 @@ src-tauri/            Tauri 外壳：13 个 command，参数按 camelCase 约定
   src/lib.rs          命令定义、启动参数解析、状态注入
 src/                  React 前端
   editor/index.ts     CodeMirror 6 装配 + 高亮 StateField/Decoration
-  components/         Sidebar / TabBar / EditorHost / ContextMenu
+  components/         Sidebar / TabBar / EditorHost / BoardHost / ContextMenu
+  components/board/   画板模块入口（含 Excalidraw CSS，单独切 chunk）
   lib/ipc.ts          IPC 封装；非 Tauri 环境下自动切到 lib/mock.ts
   types.ts            跨前后端的数据契约
 ```

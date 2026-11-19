@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
+import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
@@ -23,8 +24,13 @@ function baseName(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function docTypeOf(path: string | null): "text" | "board" {
+  return path && /\.excalidraw$/i.test(path) ? "board" : "text";
+}
+
 function suggestedName(tab: Tab): string {
   if (tab.path) return tab.path;
+  if (tab.docType === "board") return `${tab.name}.excalidraw`;
   return tab.name.includes(".") ? tab.name : `${tab.name}.txt`;
 }
 
@@ -60,8 +66,10 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{ token: number; path?: string }>({ token: 0 });
   const [osDrop, setOsDrop] = useState(false);
+  const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
 
   const views = useRef(new Map<string, EditorView>());
+  const boardGetters = useRef(new Map<string, () => string>());
   const opening = useRef(new Set<string>());
   const tabsRef = useRef<Tab[]>(tabs);
   const seqRef = useRef(new Map<string, number>());
@@ -110,6 +118,7 @@ export default function App() {
         {
           id,
           kind: "file",
+          docType: docTypeOf(path),
           path,
           name: baseName(path),
           text: "",
@@ -157,6 +166,7 @@ export default function App() {
       {
         id,
         kind: "untitled",
+        docType: "text",
         path: null,
         name,
         text: "",
@@ -172,7 +182,35 @@ export default function App() {
       },
     ]);
     setActiveId(id);
-    void ipc.draftSave(id, name, "", null).catch(() => undefined);
+    void ipc.draftSave(id, name, "", null, "text").catch(() => undefined);
+  }, []);
+
+  const newBoard = useCallback(() => {
+    const id = newTabId();
+    const count = tabsRef.current.filter((tab) => tab.docType === "board").length + 1;
+    const name = `未命名画板 ${count}`;
+    setTabs((prev) => [
+      ...prev,
+      {
+        id,
+        kind: "untitled",
+        docType: "board",
+        path: null,
+        name,
+        text: "",
+        savedText: "",
+        mtime_ms: 0,
+        encoding: "utf-8",
+        eol: "lf",
+        dirty: false,
+        language: null,
+        highlight: null,
+        highlightNote: null,
+        status: "ready",
+      },
+    ]);
+    setActiveId(id);
+    void ipc.draftSave(id, name, "", null, "board").catch(() => undefined);
   }, []);
 
   const pickAndOpen = useCallback(async () => {
@@ -189,7 +227,8 @@ export default function App() {
       const tab = tabsRef.current.find((item) => item.id === id);
       if (!tab || tab.status !== "ready") return;
       const view = views.current.get(id);
-      const text = view ? view.state.doc.toString() : tab.text;
+      const live = boardGetters.current.get(id);
+      const text = live ? live() : view ? view.state.doc.toString() : tab.text;
 
       if (tab.kind === "untitled" || options.saveAs) {
         let target: string | null = null;
@@ -204,6 +243,7 @@ export default function App() {
           const result = await ipc.saveFileAs(target, text, tab.encoding, tab.eol);
           updateTab(id, {
             kind: "file",
+            docType: docTypeOf(target),
             path: target,
             name: baseName(target),
             mtime_ms: result.mtime_ms,
@@ -267,6 +307,7 @@ export default function App() {
     const remaining = tabsRef.current.filter((item) => item.id !== id);
     setTabs(remaining);
     views.current.delete(id);
+    boardGetters.current.delete(id);
     seqRef.current.delete(id);
     window.clearTimeout(settleTimers.current.get(id));
     settleTimers.current.delete(id);
@@ -298,7 +339,11 @@ export default function App() {
           status: "ready",
           error: undefined,
         });
-        requestHighlight(id, doc.text, tab.path, tab.language);
+        if (tab.docType === "board") {
+          setReloadTokens((tokens) => ({ ...tokens, [id]: (tokens[id] ?? 0) + 1 }));
+        } else {
+          requestHighlight(id, doc.text, tab.path, tab.language);
+        }
       } catch (error) {
         setNotice(String(error));
       }
@@ -315,7 +360,7 @@ export default function App() {
       const text = view ? view.state.doc.toString() : tab.text;
       requestHighlight(id, text, tab.path, language);
       if (tab.kind === "untitled") {
-        void ipc.draftSave(id, tab.name, text, language).catch(() => undefined);
+        void ipc.draftSave(id, tab.name, text, language, tab.docType).catch(() => undefined);
       }
     },
     [requestHighlight, updateTab],
@@ -339,9 +384,13 @@ export default function App() {
       if (!tab) return;
       window.clearTimeout(settleTimers.current.get(id));
       const timer = window.setTimeout(() => {
-        requestHighlight(id, text, tab.path, tab.language);
+        if (tab.docType === "board") {
+          updateTab(id, { text });
+        } else {
+          requestHighlight(id, text, tab.path, tab.language);
+        }
         if (tab.kind === "untitled") {
-          void ipc.draftSave(id, tab.name, text, tab.language).catch(() => undefined);
+          void ipc.draftSave(id, tab.name, text, tab.language, tab.docType).catch(() => undefined);
         }
       }, 250);
       settleTimers.current.set(id, timer);
@@ -376,6 +425,7 @@ export default function App() {
         const restored: Tab[] = drafts.map((draft) => ({
           id: draft.id,
           kind: "untitled",
+          docType: draft.doc_type === "board" ? "board" : "text",
           path: null,
           name: draft.name,
           text: draft.text,
@@ -392,7 +442,7 @@ export default function App() {
         setTabs((prev) => [...prev, ...restored.filter((r) => !prev.some((p) => p.id === r.id))]);
         setActiveId((current) => current ?? restored[0].id);
         for (const tab of restored) {
-          requestHighlight(tab.id, tab.text, null, tab.language);
+          if (tab.docType !== "board") requestHighlight(tab.id, tab.text, null, tab.language);
         }
       })
       .catch(() => undefined);
@@ -477,7 +527,8 @@ export default function App() {
       }
       if (key === "n") {
         event.preventDefault();
-        newFile();
+        if (event.shiftKey) newBoard();
+        else newFile();
         return;
       }
       if (key === "o") {
@@ -497,7 +548,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeId, closeTab, newFile, pickAndOpen, saveTab]);
+  }, [activeId, closeTab, newBoard, newFile, pickAndOpen, saveTab]);
 
   const startResize = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -593,6 +644,9 @@ export default function App() {
                   <button type="button" className="ghost bordered" onClick={() => void pickAndOpen()}>
                     打开文件
                   </button>
+                  <button type="button" className="ghost bordered" onClick={newBoard}>
+                    新建画板
+                  </button>
                 </div>
                 <ul className="shortcuts">
                   <li><kbd>Ctrl</kbd> + <kbd>N</kbd> 新建文件</li>
@@ -622,6 +676,19 @@ export default function App() {
                 return (
                   <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
                     <div className="loading">正在读取…</div>
+                  </div>
+                );
+              }
+              if (tab.docType === "board") {
+                return (
+                  <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
+                    <BoardHost
+                      tab={tab}
+                      reloadToken={reloadTokens[tab.id] ?? 0}
+                      onReady={(id, getText) => boardGetters.current.set(id, getText)}
+                      onDirty={onDirty}
+                      onSettledText={onSettledText}
+                    />
                   </div>
                 );
               }
@@ -660,27 +727,29 @@ export default function App() {
             <span className="status-path" title={activeTab?.path ?? activeTab?.name ?? ""}>
               {activeTab?.path ?? (activeTab ? "未保存的新文件" : "")}
             </span>
-            <span>{activeTab?.highlight?.language ?? ""}</span>
+            <span>{activeTab?.docType === "board" ? "excalidraw" : (activeTab?.highlight?.language ?? "")}</span>
             <span>{activeTab ? `${activeTab.encoding} · ${activeTab.eol}` : ""}</span>
             <span className="status-note">{activeTab?.highlightNote ?? ""}</span>
-            <label className="lang-picker">
-              语法
-              <select
-                value={activeTab?.language ?? "auto"}
-                disabled={!activeTab}
-                onChange={(event) =>
-                  activeTab &&
-                  changeLanguage(activeTab.id, event.target.value === "auto" ? null : event.target.value)
-                }
-              >
-                <option value="auto">自动</option>
-                {languages.map((language) => (
-                  <option key={language.id} value={language.id}>
-                    {language.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {activeTab?.docType !== "board" && (
+              <label className="lang-picker">
+                语法
+                <select
+                  value={activeTab?.language ?? "auto"}
+                  disabled={!activeTab}
+                  onChange={(event) =>
+                    activeTab &&
+                    changeLanguage(activeTab.id, event.target.value === "auto" ? null : event.target.value)
+                  }
+                >
+                  <option value="auto">自动</option>
+                  {languages.map((language) => (
+                    <option key={language.id} value={language.id}>
+                      {language.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </footer>
         </main>
       </div>

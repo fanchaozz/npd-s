@@ -146,16 +146,19 @@ export async function mockRead(path: string): Promise<FileDoc> {
 }
 
 export async function mockSave(path: string, text: string, mtime: number, force: boolean): Promise<SaveResult> {
-  const file = files.get(path);
-  if (!file) {
-    throw new Error("文件不存在");
+  const existing = files.get(path);
+  if (!existing) {
+    // Save-as to a new path.
+    const created = { text, mtime: 1, encoding: "utf-8", eol: "lf" };
+    files.set(path, created);
+    return { mtime_ms: created.mtime, size: text.length };
   }
-  if (!force && mtime !== file.mtime) {
+  if (!force && mtime !== existing.mtime) {
     throw new Error("conflict");
   }
-  file.text = text;
-  file.mtime += 1;
-  return { mtime_ms: file.mtime, size: text.length };
+  existing.text = text;
+  existing.mtime += 1;
+  return { mtime_ms: existing.mtime, size: text.length };
 }
 
 export async function mockMtimes(paths: string[]): Promise<(number | null)[]> {
@@ -247,10 +250,11 @@ export async function mockDraftSave(
   name: string,
   text: string,
   language: string | null,
+  docType: string,
 ): Promise<void> {
   const drafts = await mockDraftList();
   const next = drafts.filter((d) => d.id !== id);
-  next.push({ id, name, language, updated_at: Date.now(), text });
+  next.push({ id, name, language, doc_type: docType, updated_at: Date.now(), text });
   localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
 }
 

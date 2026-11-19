@@ -42,6 +42,8 @@ export interface Tab {
   /** Stable across renames and save-as so editor instances are never remounted. */
   id: string;
   kind: "file" | "untitled";
+  /** Text editor or Excalidraw canvas; follows the file extension. */
+  docType: "text" | "board";
   path: string | null;
   name: string;
   text: string;
@@ -63,6 +65,7 @@ export interface Draft {
   id: string;
   name: string;
   language: string | null;
+  doc_type: string | null;
   updated_at: number;
   text: string;
 }

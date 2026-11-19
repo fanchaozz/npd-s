@@ -821,3 +821,13 @@ kbd {
 .statusbar .status-note {
   margin-left: 0;
 }
+
+.board-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.board-host .excalidraw {
+  --color-primary: var(--accent);
+}

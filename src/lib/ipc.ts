@@ -68,9 +68,10 @@ export async function draftSave(
   name: string,
   text: string,
   language: string | null,
+  docType: string,
 ): Promise<void> {
-  if (!internals) return (await mock()).mockDraftSave(id, name, text, language);
-  await call<void>("draft_save", { id, name, text, language });
+  if (!internals) return (await mock()).mockDraftSave(id, name, text, language, docType);
+  await call<void>("draft_save", { id, name, text, language, docType });
 }
 
 export async function draftDelete(id: string): Promise<void> {

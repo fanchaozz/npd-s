@@ -67,8 +67,11 @@ fn draft_save(
     name: String,
     text: String,
     language: Option<String>,
+    docType: Option<String>,
 ) -> Result<(), String> {
-    state.drafts.save(&id, &name, &text, language.as_deref())
+    state
+        .drafts
+        .save(&id, &name, &text, language.as_deref(), docType.as_deref())
 }
 
 #[tauri::command]

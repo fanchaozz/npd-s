@@ -27,6 +27,8 @@ struct DraftMeta {
     name: String,
     #[serde(default)]
     language: Option<String>,
+    #[serde(default)]
+    doc_type: Option<String>,
     updated_at: u64,
 }
 
@@ -35,6 +37,7 @@ pub struct Draft {
     pub id: String,
     pub name: String,
     pub language: Option<String>,
+    pub doc_type: Option<String>,
     pub updated_at: u64,
     pub text: String,
 }
@@ -84,6 +87,7 @@ impl DraftStore {
                     id: meta.id,
                     name: meta.name,
                     language: meta.language,
+                    doc_type: meta.doc_type,
                     updated_at: meta.updated_at,
                     text,
                 })
@@ -93,7 +97,14 @@ impl DraftStore {
         drafts
     }
 
-    pub fn save(&self, id: &str, name: &str, text: &str, language: Option<&str>) -> Result<(), String> {
+    pub fn save(
+        &self,
+        id: &str,
+        name: &str,
+        text: &str,
+        language: Option<&str>,
+        doc_type: Option<&str>,
+    ) -> Result<(), String> {
         safe_id(id)?;
         fs::create_dir_all(&self.dir).map_err(|e| format!("无法创建草稿目录：{e}"))?;
         fs::write(self.body_path(id), text).map_err(|e| format!("写入草稿失败：{e}"))?;
@@ -103,6 +114,7 @@ impl DraftStore {
             id: id.to_string(),
             name: name.to_string(),
             language: language.map(|l| l.to_string()),
+            doc_type: doc_type.map(|t| t.to_string()),
             updated_at: now_ms(),
         };
         match metas.iter_mut().find(|m| m.id == id) {
