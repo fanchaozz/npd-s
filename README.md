@@ -70,6 +70,17 @@ cmd //c "scripts\tauri.bat" dev                     # tauri 子命令
 
 脚本内部通过 `vswhere` 定位 Visual Studio 并调用 `vcvars64.bat`，因此装在 BuildTools / Community / Professional 任意一种布局下都能用。从 PowerShell/CMD 直接运行 `pnpm tauri dev` 不受 `link.exe` 抢占的影响。若所在网络访问 crates.io 需要代理，自行设置 `CARGO_HTTP_PROXY`。
 
+## 图标
+
+`assets/app-icon.png` 是图标源文件（1254×1254、透明背景）。改图标后重新生成并打包：
+
+```bash
+pnpm tauri icon assets/app-icon.png
+pnpm tauri build
+```
+
+`src-tauri/icons/` 下所有尺寸（含 `.ico`/`.icns`）由该命令生成，不要手改。去掉 `android/`、`ios/` 两个目录（本项目不做移动端）。
+
 ## 结构
 
 ```
