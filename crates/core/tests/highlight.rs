@@ -39,6 +39,17 @@ fn jsp_splits_html_and_java() {
     assert!(names.contains(&"string"), "scriptlet strings missing: {names:?}");
     assert!(names.contains(&"tag"), "html tags missing: {names:?}");
     assert!(names.contains(&"comment"), "jsp comment missing: {names:?}");
+
+    // The masked HTML pass and the per-scriptlet Java pass must both land on the
+    // right text, even though the file starts with a Chinese comment.
+    let mut keywords = Vec::new();
+    for triple in h.spans.chunks(3) {
+        if h.captures[triple[2] as usize] == "keyword" {
+            keywords.push(slice_utf16(JSP, triple[0], triple[1]));
+        }
+    }
+    assert!(keywords.iter().any(|k| k == "if"), "{keywords:?}");
+    assert!(keywords.iter().all(|k| !k.contains('<')), "{keywords:?}");
 }
 
 #[test]
@@ -96,4 +107,50 @@ fn repeated_calls_are_stable() {
     let second = highlight::highlight("demo.jsp", JSP);
     assert_eq!(first.spans, second.spans);
     assert_eq!(first.captures, second.captures);
+}
+
+fn slice_utf16(text: &str, start: u32, end: u32) -> String {
+    let mut out = String::new();
+    let mut position = 0u32;
+    for ch in text.chars() {
+        let width = ch.len_utf16() as u32;
+        if position >= start && position + width <= end {
+            out.push(ch);
+        }
+        position += width;
+    }
+    out
+}
+
+/// Offsets must be UTF-16 based: a file with Chinese text used to shift every
+/// span after the first multi-byte character.
+#[test]
+fn spans_stay_aligned_across_multibyte_text() {
+    let src = "/** 中文注解 */\npublic class Demo {\n    private String 名称 = \"值\";\n    void run() { if (名称 != null) { return; } }\n}\n";
+    let h = highlight::highlight("Demo.java", src);
+
+    let mut keywords = Vec::new();
+    let mut comments = Vec::new();
+    let mut strings = Vec::new();
+    for triple in h.spans.chunks(3) {
+        let capture = h.captures[triple[2] as usize].as_str();
+        let text = slice_utf16(src, triple[0], triple[1]);
+        match capture {
+            "keyword" => keywords.push(text),
+            "comment" => comments.push(text),
+            "string" => strings.push(text),
+            _ => {}
+        }
+    }
+
+    // `void` is a built-in type in tree-sitter-java, not a keyword.
+    for expected in ["public", "class", "private", "if", "return"] {
+        assert!(
+            keywords.iter().any(|k| k == expected),
+            "missing keyword {expected}: {keywords:?}"
+        );
+    }
+    assert!(keywords.iter().all(|k| !k.contains('\n')), "drifted keywords: {keywords:?}");
+    assert_eq!(comments, vec!["/** 中文注解 */".to_string()]);
+    assert!(strings.iter().any(|s| s == "\"值\""), "string spans: {strings:?}");
 }

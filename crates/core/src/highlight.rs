@@ -18,7 +18,8 @@ pub struct LangSpec {
 
 #[derive(Serialize)]
 pub struct Highlight {
-    /// Flat triples: start byte, end byte, capture id.
+    /// Flat triples: start, end, capture id. Offsets count UTF-16 code units so
+    /// they can be used directly as editor text positions.
     pub spans: Vec<u32>,
     pub captures: Vec<String>,
     pub language: String,
@@ -251,7 +252,7 @@ fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
 
 /// Sorts spans, drops exact duplicates, merges adjacent same-capture runs and
 /// clamps the result to `MAX_SPANS`.
-fn normalize(mut spans: Vec<RawSpan>) -> (Vec<u32>, Option<String>) {
+fn normalize(mut spans: Vec<RawSpan>) -> (Vec<RawSpan>, Option<String>) {
     spans.retain(|(start, end, _)| start < end);
     spans.sort_unstable();
     spans.dedup();
@@ -270,12 +271,41 @@ fn normalize(mut spans: Vec<RawSpan>) -> (Vec<u32>, Option<String>) {
     if truncated {
         merged.truncate(MAX_SPANS);
     }
+    (merged, truncated.then(|| "too_many_spans".to_string()))
+}
 
-    let mut flat = Vec::with_capacity(merged.len() * 3);
-    for (start, end, capture) in merged {
+/// Tree-sitter reports byte offsets, while editor text positions count UTF-16 code
+/// units. Without this mapping any file containing non-ASCII text highlights the
+/// wrong tokens after the first multi-byte character.
+fn to_utf16_offsets(spans: Vec<RawSpan>, text: &str) -> Vec<RawSpan> {
+    let bytes = text.len();
+    let mut map = vec![0u32; bytes + 1];
+    let mut utf16 = 0u32;
+    for (index, ch) in text.char_indices() {
+        let width = ch.len_utf8();
+        for offset in 0..width {
+            map[index + offset] = utf16;
+        }
+        utf16 += ch.len_utf16() as u32;
+    }
+    map[bytes] = utf16;
+
+    spans
+        .into_iter()
+        .map(|(start, end, capture)| {
+            let from = map[start as usize];
+            let to = map[end as usize];
+            (from, to, capture)
+        })
+        .collect()
+}
+
+fn flatten(spans: Vec<RawSpan>) -> Vec<u32> {
+    let mut flat = Vec::with_capacity(spans.len() * 3);
+    for (start, end, capture) in spans {
         flat.extend_from_slice(&[start, end, capture]);
     }
-    (flat, truncated.then(|| "too_many_spans".to_string()))
+    flat
 }
 
 pub fn highlight(path: &str, text: &str) -> Highlight {
@@ -337,7 +367,7 @@ pub fn highlight(path: &str, text: &str) -> Highlight {
     }
 
     Highlight {
-        spans,
+        spans: flatten(to_utf16_offsets(spans, text)),
         captures: names.0,
         language,
         skipped: truncated,

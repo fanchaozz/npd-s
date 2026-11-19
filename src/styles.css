@@ -717,7 +717,8 @@ kbd {
 }
 .ts-property,
 .ts-attribute,
-.ts-variable-member {
+.ts-variable-member,
+.ts-string-special-key {
   color: var(--tok-property);
 }
 .ts-tag {

@@ -107,7 +107,8 @@ src/                  React 前端
 
 除 `read_file` / `save_file` / `highlight_text` / `mtimes` / `initial_files` 外，其余命令都返回最新的 `AppData`，前端直接以返回值覆盖状态。
 
-`highlight_text` 返回扁平三元组 `spans: [start, end, captureId, ...]` + `captures: string[]`。capture 名沿用 tree-sitter 约定（`string.special.key`），前端把点号层级翻译成 CSS 类：`ts-string ts-string-special ts-string-special-key`。
+`highlight_text` 返回扁平三元组 `spans: [start, end, captureId, ...]` + `captures: string[]`。
+偏移量是 **UTF-16 码元**（tree-sitter 的字节偏移在返回前已转换），可直接当作编辑器文本位置使用。capture 名沿用 tree-sitter 约定（`string.special.key`），前端把点号层级翻译成 CSS 类：`ts-string ts-string-special ts-string-special-key`。
 
 ## 扩展语言
 
