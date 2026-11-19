@@ -83,7 +83,10 @@ impl Names {
     }
 }
 
-type RawSpan = (u32, u32, u32);
+/// start, end, capture id, priority. Priority decides which capture wins when two
+/// patterns cover the exact same range: more specific captures first, then the
+/// pattern declared later in the query, matching common editor behaviour.
+type RawSpan = (u32, u32, u32, u64);
 
 fn collect(query: &Query, root: Node, src: &[u8], base: usize, names: &mut Names, out: &mut Vec<RawSpan>) {
     let capture_names = query.capture_names();
@@ -91,11 +94,14 @@ fn collect(query: &Query, root: Node, src: &[u8], base: usize, names: &mut Names
     let mut it = cursor.matches(query, root, src);
     while let Some(m) = it.next() {
         for c in m.captures {
-            let id = names.id(capture_names[c.index as usize]);
+            let name = capture_names[c.index as usize];
+            let id = names.id(name);
+            let depth = name.matches('.').count() as u64;
             out.push((
                 (base + c.node.start_byte()) as u32,
                 (base + c.node.end_byte()) as u32,
                 id,
+                (depth << 32) | m.pattern_index as u64,
             ));
         }
     }
@@ -180,7 +186,7 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
         match kind {
             2 => {
                 let comment = names.id("comment");
-                out.push((start as u32, end as u32, comment));
+                out.push((start as u32, end as u32, comment, 0));
             }
             1 => {
                 let open = 2;
@@ -253,17 +259,25 @@ fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
 /// Sorts spans, drops exact duplicates, merges adjacent same-capture runs and
 /// clamps the result to `MAX_SPANS`.
 fn normalize(mut spans: Vec<RawSpan>) -> (Vec<RawSpan>, Option<String>) {
-    spans.retain(|(start, end, _)| start < end);
-    spans.sort_unstable();
-    spans.dedup();
+    spans.retain(|(start, end, _, _)| start < end);
+    spans.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(b.3.cmp(&a.3)));
 
-    let mut merged: Vec<RawSpan> = Vec::with_capacity(spans.len());
-    for (start, end, capture) in spans {
+    // One style per range: the highest-priority capture wins.
+    let mut deduped: Vec<RawSpan> = Vec::with_capacity(spans.len());
+    for span in spans {
+        match deduped.last() {
+            Some(last) if last.0 == span.0 && last.1 == span.1 => {}
+            _ => deduped.push(span),
+        }
+    }
+
+    let mut merged: Vec<RawSpan> = Vec::with_capacity(deduped.len());
+    for (start, end, capture, priority) in deduped {
         match merged.last_mut() {
             Some(last) if last.2 == capture && start <= last.1 => {
                 last.1 = last.1.max(end);
             }
-            _ => merged.push((start, end, capture)),
+            _ => merged.push((start, end, capture, priority)),
         }
     }
 
@@ -292,17 +306,17 @@ fn to_utf16_offsets(spans: Vec<RawSpan>, text: &str) -> Vec<RawSpan> {
 
     spans
         .into_iter()
-        .map(|(start, end, capture)| {
+        .map(|(start, end, capture, priority)| {
             let from = map[start as usize];
             let to = map[end as usize];
-            (from, to, capture)
+            (from, to, capture, priority)
         })
         .collect()
 }
 
 fn flatten(spans: Vec<RawSpan>) -> Vec<u32> {
     let mut flat = Vec::with_capacity(spans.len() * 3);
-    for (start, end, capture) in spans {
+    for (start, end, capture, _) in spans {
         flat.extend_from_slice(&[start, end, capture]);
     }
     flat

@@ -154,3 +154,24 @@ fn spans_stay_aligned_across_multibyte_text() {
     assert_eq!(comments, vec!["/** 中文注解 */".to_string()]);
     assert!(strings.iter().any(|s| s == "\"值\""), "string spans: {strings:?}");
 }
+
+/// Two patterns can cover the same token (JSON keys are also plain strings); only
+/// the more specific capture should survive.
+#[test]
+fn overlapping_patterns_resolve_to_one_capture() {
+    let src = "{\"name\": \"value\", \"n\": 1}";
+    let h = highlight::highlight("a.json", src);
+
+    let mut keys = Vec::new();
+    let mut strings = Vec::new();
+    for triple in h.spans.chunks(3) {
+        let text = slice_utf16(src, triple[0], triple[1]);
+        match h.captures[triple[2] as usize].as_str() {
+            "string.special.key" => keys.push(text),
+            "string" => strings.push(text),
+            _ => {}
+        }
+    }
+    assert_eq!(keys, vec!["\"name\"", "\"n\""]);
+    assert_eq!(strings, vec!["\"value\""]);
+}
