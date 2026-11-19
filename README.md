@@ -1,0 +1,101 @@
+# npd-s
+
+轻量文档工作台：打开任意文件即可查看与编辑，不需要"项目/文件夹"概念。Rust 内核 + Tauri 2 + React + CodeMirror 6，语法高亮由 tree-sitter 完成。
+
+## 功能
+
+- **打开方式**：系统文件对话框（`Ctrl+O`），或命令行参数 `npd-s.exe <路径>`（启动时打开，可传多个）。
+- **语法高亮**：tree-sitter 解析，token 以 `Decoration.mark` 叠加到编辑器，配色走 CSS 变量，跟随系统明暗主题。
+- **侧边栏**：近期文件（按最近打开时间倒序）+ 自定义分组；文件可拖入分组，或右键"添加到分组"；分组可折叠、重命名、删除；侧边栏可整体隐藏（`Ctrl+B`）且宽度可拖拽。
+- **标签页**：打开多个文件、切换、关闭（`Ctrl+W`，中键点击亦可），未保存的标签带圆点标记。
+- **编辑与保存**：`Ctrl+S` 保存；保留原文件的编码（UTF-8 / UTF-8 BOM / GB18030）与换行符（LF / CRLF）；磁盘文件被外部修改时顶部出现提示，可重新加载或忽略。
+- **持久化**：近期文件与分组写入系统 AppConfig 目录的 `state.json`（原子写：临时文件 + rename）；JSON 损坏时自动改名为 `state.json.broken` 并以空状态启动。
+
+## 快捷键
+
+| 按键 | 行为 |
+| --- | --- |
+| `Ctrl+O` | 打开文件 |
+| `Ctrl+S` | 保存当前标签 |
+| `Ctrl+B` | 显示/隐藏侧边栏 |
+| `Ctrl+W` | 关闭当前标签 |
+| `Ctrl+F` | 编辑器内查找（CodeMirror 内置） |
+| `Esc` | 关闭右键菜单 |
+
+## 支持的语言
+
+| 语言 | 扩展名 | 实现 |
+| --- | --- | --- |
+| JSON | `.json` | tree-sitter-json |
+| HTML | `.html` `.htm` | tree-sitter-html |
+| Java | `.java` | tree-sitter-java |
+| XML | `.xml` `.xsl` `.xslt` `.pom` | tree-sitter-xml |
+| JSP | `.jsp` | HTML 掩码 + 脚本块送 Java 语法（`<% %>` / `<%= %>` / `<%! %>` / `<%-- --%>`） |
+| Properties | `.properties` `.conf` `.cfg` `.ini` `.env` | tree-sitter-properties |
+| Markdown | `.md` `.markdown` | tree-sitter-md（block + inline 双 grammar） |
+| Python | `.py` `.pyw` | tree-sitter-python |
+| YAML | `.yaml` `.yml` | tree-sitter-yaml |
+
+未识别的扩展名按纯文本打开，状态栏会提示"该文件类型暂无语法高亮"。
+
+**为什么 JSP 要单独处理**：直接用 HTML grammar 解析 JSP 会产生大量 error node（`<% %>` 破坏标签结构）。做法是把脚本块原地替换成空格（保留字节偏移与换行），HTML 解析结果因此仍对齐原文，脚本块内部再用 Java grammar 单独解析，两套 span 合并。
+
+## 限制
+
+- 文件超过 **256KB** 不做高亮（状态栏提示）；高亮 span 上限 **150,000** 条，超出截断。阈值在 `crates/core/src/highlight.rs` 顶部的常量里。
+- 只支持 UTF-8 系与 GB18030 文本；含 NUL 字节的文件按二进制拒绝打开。
+- 命令行参数只在**启动时**生效。应用已运行时再次执行 `npd-s <文件>` 会另起一个实例（未接单实例转发）。
+- `tauri.conf.json` 里 `dragDropEnabled: false`：Windows 上开启它会让 WebView 内 HTML5 拖拽失效（文件行拖入分组依赖它），代价是操作系统的文件拖入窗口不可用。
+
+## 开发
+
+前置：Rust 1.77+（MSVC 工具链）、Node 20+、Windows 上需要 WebView2 运行时（Win11 自带）。
+
+```bash
+pnpm install
+pnpm dev          # 仅前端，浏览器里跑（IPC 走 src/lib/mock.ts 的假数据）
+pnpm tauri dev    # 完整应用
+pnpm build        # 类型检查 + 前端产物
+pnpm tauri build  # 打包安装程序（NSIS）
+```
+
+### Windows：从 Git Bash 构建会失败
+
+Git Bash 的 `PATH` 里 `/usr/bin/link.exe` 会抢在 MSVC 链接器前面，报 `LNK1181` 或 `extra operand`。用仓库内的包装脚本构建：
+
+```bash
+cmd //c "scripts\cargo-msvc.bat" test -p npd-core   # 任意 cargo 子命令
+cmd //c "scripts\tauri.bat" dev                     # tauri 子命令
+```
+
+脚本内部通过 `vswhere` 定位 Visual Studio 并调用 `vcvars64.bat`，因此装在 BuildTools / Community / Professional 任意一种布局下都能用。从 PowerShell/CMD 直接运行 `pnpm tauri dev` 不受 `link.exe` 抢占的影响。若所在网络访问 crates.io 需要代理，自行设置 `CARGO_HTTP_PROXY`。
+
+## 结构
+
+```
+crates/core/          纯逻辑，无 GUI 依赖，可直接 cargo test
+  src/highlight.rs    tree-sitter 注册表 + 语言检测 + JSP/Markdown 特例 + span 归一化
+  src/files.rs        读写文件，编码/换行/BOM 处理，冲突检测
+  src/store.rs        近期文件 + 分组，JSON 原子写
+src-tauri/            Tauri 外壳：13 个 command，参数按 camelCase 约定
+  src/lib.rs          命令定义、启动参数解析、状态注入
+src/                  React 前端
+  editor/index.ts     CodeMirror 6 装配 + 高亮 StateField/Decoration
+  components/         Sidebar / TabBar / EditorHost / ContextMenu
+  lib/ipc.ts          IPC 封装；非 Tauri 环境下自动切到 lib/mock.ts
+  types.ts            跨前后端的数据契约
+```
+
+### IPC 命令
+
+`app_state` `read_file` `save_file` `highlight_text` `mtimes` `record_open` `forget_recent` `create_group` `rename_group` `delete_group` `add_to_group` `remove_from_group` `initial_files`
+
+除 `read_file` / `save_file` / `highlight_text` / `mtimes` / `initial_files` 外，其余命令都返回最新的 `AppData`，前端直接以返回值覆盖状态。
+
+`highlight_text` 返回扁平三元组 `spans: [start, end, captureId, ...]` + `captures: string[]`。capture 名沿用 tree-sitter 约定（`string.special.key`），前端把点号层级翻译成 CSS 类：`ts-string ts-string-special ts-string-special-key`。
+
+## 扩展语言
+
+当前语言表在编译期注册（`crates/core/src/highlight.rs` 的 `builtin()`）。加一门语言 = 加一个 grammar crate 依赖 + 一条 `spec(...)` 注册，外加 CSS 配色。
+
+运行时插件（拖入 `.wasm` grammar，无需重编译）可行：`tree-sitter` 0.25 带 `wasm` feature（`WasmStore`），代价是引入 wasmtime 依赖与 grammar 的 wasm 构建链，尚未实现。

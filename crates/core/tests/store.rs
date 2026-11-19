@@ -1,0 +1,79 @@
+use std::fs;
+use std::path::PathBuf;
+
+use npd_core::Store;
+
+fn temp_path(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("npds-store-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir.join("state.json")
+}
+
+#[test]
+fn recents_are_ordered_deduped_and_persisted() {
+    let path = temp_path("recents");
+    let mut store = Store::open(path.clone());
+    store.record_open("C:/a/one.java").unwrap();
+    store.record_open("C:/a/two.java").unwrap();
+    store.record_open("C:/a/one.java").unwrap();
+
+    let data = store.data();
+    assert_eq!(data.recents.len(), 2);
+    assert_eq!(data.recents[0].path, "C:/a/one.java");
+    assert_eq!(data.recents[0].name, "one.java");
+
+    let reopened = Store::open(path.clone());
+    assert_eq!(reopened.data().recents.len(), 2);
+    assert_eq!(reopened.data().recents[0].path, "C:/a/one.java");
+
+    store.forget_recent("C:/a/one.java").unwrap();
+    assert_eq!(store.data().recents.len(), 1);
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn recents_are_capped() {
+    let path = temp_path("cap");
+    let mut store = Store::open(path.clone());
+    for i in 0..80 {
+        store.record_open(&format!("C:/a/f{i}.java")).unwrap();
+    }
+    assert_eq!(store.data().recents.len(), 60);
+    assert_eq!(store.data().recents[0].path, "C:/a/f79.java");
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn groups_survive_reload_and_keep_unique_items() {
+    let path = temp_path("groups");
+    let mut store = Store::open(path.clone());
+    let group = store.create_group("测试组", None).unwrap();
+    store.add_to_group(&group.id, "C:/a/one.java").unwrap();
+    store.add_to_group(&group.id, "C:/a/one.java").unwrap();
+    store.add_to_group(&group.id, "C:/a/two.java").unwrap();
+    store.rename_group(&group.id, "改名后").unwrap();
+
+    let reopened = Store::open(path.clone());
+    let groups = &reopened.data().groups;
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].name, "改名后");
+    assert_eq!(groups[0].items.len(), 2);
+
+    let mut reopened = reopened;
+    reopened.remove_from_group(&group.id, "C:/a/one.java").unwrap();
+    assert_eq!(reopened.data().groups[0].items, vec!["C:/a/two.java"]);
+    reopened.delete_group(&group.id).unwrap();
+    assert!(reopened.data().groups.is_empty());
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn corrupt_state_is_quarantined() {
+    let path = temp_path("corrupt");
+    fs::write(&path, b"{ not json").unwrap();
+    let store = Store::open(path.clone());
+    assert!(store.data().groups.is_empty());
+    assert!(path.with_extension("json.broken").exists(), "broken file should be kept");
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}

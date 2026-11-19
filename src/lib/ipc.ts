@@ -1,0 +1,102 @@
+import type { AppData, FileDoc, Highlight, SaveResult } from "../types";
+
+const internals = "__TAURI_INTERNALS__" in window;
+
+export const isDesktop = internals;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+async function mock(): Promise<typeof import("./mock")> {
+  return import("./mock");
+}
+
+export async function appState(): Promise<AppData> {
+  return internals ? call<AppData>("app_state") : (await mock()).mockState();
+}
+
+export async function readFile(path: string): Promise<FileDoc> {
+  return internals ? call<FileDoc>("read_file", { path }) : (await mock()).mockRead(path);
+}
+
+export async function saveFile(
+  path: string,
+  text: string,
+  mtimeMs: number,
+  encoding: string,
+  eol: string,
+  force = false,
+): Promise<SaveResult> {
+  return internals
+    ? call<SaveResult>("save_file", { path, text, mtimeMs, encoding, eol, force })
+    : (await mock()).mockSave(path, text, mtimeMs, force);
+}
+
+export async function highlightText(path: string, text: string): Promise<Highlight> {
+  return internals
+    ? call<Highlight>("highlight_text", { path, text })
+    : (await mock()).mockHighlight(path, text);
+}
+
+export async function mtimes(paths: string[]): Promise<(number | null)[]> {
+  return internals ? call<(number | null)[]>("mtimes", { paths }) : (await mock()).mockMtimes(paths);
+}
+
+export async function recordOpen(path: string): Promise<AppData> {
+  return internals ? call<AppData>("record_open", { path }) : (await mock()).mockRecordOpen(path);
+}
+
+export async function forgetRecent(path: string): Promise<AppData> {
+  return internals ? call<AppData>("forget_recent", { path }) : (await mock()).mockForgetRecent(path);
+}
+
+export async function createGroup(name: string, path?: string): Promise<AppData> {
+  return internals
+    ? call<AppData>("create_group", { name, path: path ?? null })
+    : (await mock()).mockCreateGroup(name, path);
+}
+
+export async function renameGroup(id: string, name: string): Promise<AppData> {
+  return internals ? call<AppData>("rename_group", { id, name }) : (await mock()).mockRenameGroup(id, name);
+}
+
+export async function deleteGroup(id: string): Promise<AppData> {
+  return internals ? call<AppData>("delete_group", { id }) : (await mock()).mockDeleteGroup(id);
+}
+
+export async function addToGroup(id: string, path: string): Promise<AppData> {
+  return internals ? call<AppData>("add_to_group", { id, path }) : (await mock()).mockAddToGroup(id, path);
+}
+
+export async function removeFromGroup(id: string, path: string): Promise<AppData> {
+  return internals
+    ? call<AppData>("remove_from_group", { id, path })
+    : (await mock()).mockRemoveFromGroup(id, path);
+}
+
+export async function initialFiles(): Promise<string[]> {
+  return internals ? call<string[]>("initial_files") : (await mock()).mockInitialFiles();
+}
+
+export async function pickFile(): Promise<string | null> {
+  if (!internals) {
+    return (await mock()).mockPickFile();
+  }
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    title: "打开文件",
+  });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function confirmDialog(message: string, title = "确认"): Promise<boolean> {
+  if (!internals) {
+    return window.confirm(`${title}\n\n${message}`);
+  }
+  const { ask } = await import("@tauri-apps/plugin-dialog");
+  return ask(message, { title });
+}

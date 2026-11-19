@@ -1,0 +1,345 @@
+use std::path::Path;
+use std::sync::OnceLock;
+
+use serde::Serialize;
+use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator};
+
+/// Files above this size are opened without syntax highlighting.
+pub const MAX_HIGHLIGHT_BYTES: usize = 256 * 1024;
+/// Hard cap on emitted spans, applied after merging.
+pub const MAX_SPANS: usize = 150_000;
+
+pub struct LangSpec {
+    pub id: &'static str,
+    pub extensions: &'static [&'static str],
+    language: Language,
+    query: Query,
+}
+
+#[derive(Serialize)]
+pub struct Highlight {
+    /// Flat triples: start byte, end byte, capture id.
+    pub spans: Vec<u32>,
+    pub captures: Vec<String>,
+    pub language: String,
+    pub skipped: Option<String>,
+}
+
+fn builtin() -> Vec<LangSpec> {
+    fn spec(id: &'static str, extensions: &'static [&'static str], language: Language, query: &str) -> LangSpec {
+        let compiled = Query::new(&language, query)
+            .unwrap_or_else(|e| panic!("builtin query for {id} failed to compile: {e}"));
+        LangSpec {
+            id,
+            extensions,
+            language,
+            query: compiled,
+        }
+    }
+
+    let xml: Language = tree_sitter_xml::LANGUAGE_XML.into();
+    vec![
+        spec("json", &["json"], tree_sitter_json::LANGUAGE.into(), tree_sitter_json::HIGHLIGHTS_QUERY),
+        spec("html", &["html", "htm"], tree_sitter_html::LANGUAGE.into(), tree_sitter_html::HIGHLIGHTS_QUERY),
+        spec("java", &["java"], tree_sitter_java::LANGUAGE.into(), tree_sitter_java::HIGHLIGHTS_QUERY),
+        spec("xml", &["xml", "xsl", "xslt", "pom"], xml, tree_sitter_xml::XML_HIGHLIGHT_QUERY),
+        spec("python", &["py", "pyw"], tree_sitter_python::LANGUAGE.into(), tree_sitter_python::HIGHLIGHTS_QUERY),
+        spec("yaml", &["yaml", "yml"], tree_sitter_yaml::LANGUAGE.into(), tree_sitter_yaml::HIGHLIGHTS_QUERY),
+        spec(
+            "properties",
+            &["properties", "conf", "cfg", "ini", "env"],
+            tree_sitter_properties::LANGUAGE.into(),
+            tree_sitter_properties::HIGHLIGHTS_QUERY,
+        ),
+    ]
+}
+
+fn registry() -> &'static Vec<LangSpec> {
+    static REGISTRY: OnceLock<Vec<LangSpec>> = OnceLock::new();
+    REGISTRY.get_or_init(builtin)
+}
+
+fn detect(path: &str) -> Option<&'static LangSpec> {
+    let base = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
+    if base == "dockerfile" || base == "makefile" {
+        return None;
+    }
+    let ext = base.rsplit_once('.').map(|(_, e)| e)?;
+    registry()
+        .iter()
+        .find(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+}
+
+struct Names(Vec<String>);
+
+impl Names {
+    fn id(&mut self, name: &str) -> u32 {
+        if let Some(i) = self.0.iter().position(|n| n == name) {
+            return i as u32;
+        }
+        self.0.push(name.to_string());
+        (self.0.len() - 1) as u32
+    }
+}
+
+type RawSpan = (u32, u32, u32);
+
+fn collect(query: &Query, root: Node, src: &[u8], base: usize, names: &mut Names, out: &mut Vec<RawSpan>) {
+    let capture_names = query.capture_names();
+    let mut cursor = QueryCursor::new();
+    let mut it = cursor.matches(query, root, src);
+    while let Some(m) = it.next() {
+        for c in m.captures {
+            let id = names.id(capture_names[c.index as usize]);
+            out.push((
+                (base + c.node.start_byte()) as u32,
+                (base + c.node.end_byte()) as u32,
+                id,
+            ));
+        }
+    }
+}
+
+/// Returns the regions of a JSP file that contain Java, as (start, end, kind).
+/// `kind`: 0 = html, 1 = java block, 2 = JSP comment.
+fn jsp_segments(src: &[u8]) -> Vec<(usize, usize, u8)> {
+    let mut segments = Vec::new();
+    let mut i = 0;
+    let mut html_start = 0;
+    while i + 1 < src.len() {
+        if src[i] == b'<' && src[i + 1] == b'%' {
+            if html_start < i {
+                segments.push((html_start, i, 0));
+            }
+            let is_comment = src[i..].starts_with(b"<%--");
+            let mut j = i + 2;
+            let mut end = src.len();
+            while j + 1 < src.len() {
+                if is_comment {
+                    if src[j..].starts_with(b"--%>") {
+                        end = j + 4;
+                        break;
+                    }
+                } else if src[j] == b'%' && src[j + 1] == b'>' {
+                    end = j + 2;
+                    break;
+                }
+                j += 1;
+            }
+            segments.push((i, end, if is_comment { 2 } else { 1 }));
+            i = end;
+            html_start = end;
+        } else {
+            i += 1;
+        }
+    }
+    if html_start < src.len() {
+        segments.push((html_start, src.len(), 0));
+    }
+    segments
+}
+
+fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
+    let bytes = src.as_bytes();
+    let segments = jsp_segments(bytes);
+
+    // Blank out Java blocks so the HTML parser sees well-formed markup while
+    // byte offsets still line up with the original text.
+    let mut masked = bytes.to_vec();
+    for &(start, end, kind) in &segments {
+        if kind != 0 {
+            for b in &mut masked[start..end] {
+                if *b != b'\n' {
+                    *b = b' ';
+                }
+            }
+        }
+    }
+    let masked = String::from_utf8(masked).expect("masked source stays valid utf-8");
+
+    let html: Language = tree_sitter_html::LANGUAGE.into();
+    let mut parser = Parser::new();
+    if parser.set_language(&html).is_ok() {
+        if let Some(tree) = parser.parse(&masked, None) {
+            if let Ok(query) = Query::new(&html, tree_sitter_html::HIGHLIGHTS_QUERY) {
+                collect(&query, tree.root_node(), masked.as_bytes(), 0, names, out);
+            }
+        }
+    }
+
+    let java: Language = tree_sitter_java::LANGUAGE.into();
+    let Ok(java_query) = Query::new(&java, tree_sitter_java::HIGHLIGHTS_QUERY) else {
+        return;
+    };
+    let mut java_parser = Parser::new();
+    if java_parser.set_language(&java).is_err() {
+        return;
+    }
+    for &(start, end, kind) in &segments {
+        match kind {
+            2 => {
+                let comment = names.id("comment");
+                out.push((start as u32, end as u32, comment));
+            }
+            1 => {
+                let open = 2;
+                let close = if bytes[start..].starts_with(b"<%--") { 4 } else { 2 };
+                let inner_start = start + open;
+                let inner_end = end.saturating_sub(close);
+                if inner_end <= inner_start {
+                    continue;
+                }
+                let code = String::from_utf8_lossy(&bytes[inner_start..inner_end]);
+                if let Some(tree) = java_parser.parse(code.as_bytes(), None) {
+                    collect(&java_query, tree.root_node(), code.as_bytes(), inner_start, names, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
+    let block: Language = tree_sitter_md::LANGUAGE.into();
+    let inline: Language = tree_sitter_md::INLINE_LANGUAGE.into();
+
+    let mut parser = Parser::new();
+    if parser.set_language(&block).is_err() {
+        return;
+    }
+    let Some(tree) = parser.parse(src, None) else {
+        return;
+    };
+    if let Ok(query) = Query::new(&block, tree_sitter_md::HIGHLIGHT_QUERY_BLOCK) {
+        collect(&query, tree.root_node(), src.as_bytes(), 0, names, out);
+    }
+
+    let Ok(injection) = Query::new(&block, tree_sitter_md::INJECTION_QUERY_BLOCK) else {
+        return;
+    };
+    let Ok(inline_query) = Query::new(&inline, tree_sitter_md::HIGHLIGHT_QUERY_INLINE) else {
+        return;
+    };
+    let mut inline_parser = Parser::new();
+    if inline_parser.set_language(&inline).is_err() {
+        return;
+    }
+
+    let capture_names = injection.capture_names();
+    let mut cursor = QueryCursor::new();
+    let mut it = cursor.matches(&injection, tree.root_node(), src.as_bytes());
+    while let Some(m) = it.next() {
+        for c in m.captures {
+            if !capture_names[c.index as usize].starts_with("injection.content") {
+                continue;
+            }
+            let node = c.node;
+            let text = String::from_utf8_lossy(&src.as_bytes()[node.start_byte()..node.end_byte()]);
+            if let Some(tree) = inline_parser.parse(text.as_bytes(), None) {
+                collect(
+                    &inline_query,
+                    tree.root_node(),
+                    text.as_bytes(),
+                    node.start_byte(),
+                    names,
+                    out,
+                );
+            }
+        }
+    }
+}
+
+/// Sorts spans, drops exact duplicates, merges adjacent same-capture runs and
+/// clamps the result to `MAX_SPANS`.
+fn normalize(mut spans: Vec<RawSpan>) -> (Vec<u32>, Option<String>) {
+    spans.retain(|(start, end, _)| start < end);
+    spans.sort_unstable();
+    spans.dedup();
+
+    let mut merged: Vec<RawSpan> = Vec::with_capacity(spans.len());
+    for (start, end, capture) in spans {
+        match merged.last_mut() {
+            Some(last) if last.2 == capture && start <= last.1 => {
+                last.1 = last.1.max(end);
+            }
+            _ => merged.push((start, end, capture)),
+        }
+    }
+
+    let truncated = merged.len() > MAX_SPANS;
+    if truncated {
+        merged.truncate(MAX_SPANS);
+    }
+
+    let mut flat = Vec::with_capacity(merged.len() * 3);
+    for (start, end, capture) in merged {
+        flat.extend_from_slice(&[start, end, capture]);
+    }
+    (flat, truncated.then(|| "too_many_spans".to_string()))
+}
+
+pub fn highlight(path: &str, text: &str) -> Highlight {
+    if text.len() > MAX_HIGHLIGHT_BYTES {
+        return Highlight {
+            spans: Vec::new(),
+            captures: Vec::new(),
+            language: String::new(),
+            skipped: Some("file_too_large".to_string()),
+        };
+    }
+
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let mut names = Names(Vec::new());
+    let mut spans: Vec<RawSpan> = Vec::new();
+    let language = match ext.as_str() {
+        "jsp" => {
+            highlight_jsp(text, &mut names, &mut spans);
+            "jsp".to_string()
+        }
+        "md" | "markdown" => {
+            highlight_markdown(text, &mut names, &mut spans);
+            "markdown".to_string()
+        }
+        _ => match detect(path) {
+            Some(spec) => {
+                let mut parser = Parser::new();
+                if parser.set_language(&spec.language).is_ok() {
+                    if let Some(tree) = parser.parse(text, None) {
+                        collect(&spec.query, tree.root_node(), text.as_bytes(), 0, &mut names, &mut spans);
+                    }
+                }
+                spec.id.to_string()
+            }
+            None => {
+                return Highlight {
+                    spans: Vec::new(),
+                    captures: Vec::new(),
+                    language: String::new(),
+                    skipped: Some("unsupported".to_string()),
+                }
+            }
+        },
+    };
+
+    let (spans, truncated) = normalize(spans);
+    if names.0.is_empty() && spans.is_empty() {
+        return Highlight {
+            spans: Vec::new(),
+            captures: Vec::new(),
+            language,
+            skipped: Some("no_spans".to_string()),
+        };
+    }
+
+    Highlight {
+        spans,
+        captures: names.0,
+        language,
+        skipped: truncated,
+    }
+}

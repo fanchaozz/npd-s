@@ -1,0 +1,99 @@
+use npd_core::highlight;
+
+const JSP: &str = r#"<%@ page language="java" contentType="text/html; charset=UTF-8"%>
+<%
+  String user = (String) request.getAttribute("user");
+  boolean admin = user != null;
+%>
+<html><body>
+<% if (admin) { %>
+  <div class="row">${user.name}</div>
+<% } %>
+<%-- 这是 JSP 注释 --%>
+</body></html>
+"#;
+
+fn capture_names(h: &highlight::Highlight) -> Vec<&str> {
+    h.captures.iter().map(|s| s.as_str()).collect()
+}
+
+fn assert_in_bounds(h: &highlight::Highlight, len: usize) {
+    assert_eq!(h.spans.len() % 3, 0, "spans must be triples");
+    for triple in h.spans.chunks(3) {
+        let (start, end) = (triple[0] as usize, triple[1] as usize);
+        assert!(start < end, "empty span {triple:?}");
+        assert!(end <= len, "span past end: {triple:?} > {len}");
+    }
+}
+
+#[test]
+fn jsp_splits_html_and_java() {
+    let h = highlight::highlight("demo.jsp", JSP);
+    assert_eq!(h.language, "jsp");
+    assert!(h.skipped.is_none(), "unexpected skip: {:?}", h.skipped);
+    assert!(!h.spans.is_empty());
+    assert_in_bounds(&h, JSP.len());
+
+    let names = capture_names(&h);
+    assert!(names.contains(&"keyword"), "scriptlet keywords missing: {names:?}");
+    assert!(names.contains(&"string"), "scriptlet strings missing: {names:?}");
+    assert!(names.contains(&"tag"), "html tags missing: {names:?}");
+    assert!(names.contains(&"comment"), "jsp comment missing: {names:?}");
+}
+
+#[test]
+fn markdown_merges_block_and_inline() {
+    let src = "# 标题\n\n含 **粗体** 与 `code`。\n\n```java\nclass A {}\n```\n";
+    let h = highlight::highlight("readme.md", src);
+    assert_eq!(h.language, "markdown");
+    assert_in_bounds(&h, src.len());
+    let names = capture_names(&h);
+    assert!(names.contains(&"text.strong"), "{names:?}");
+    assert!(names.contains(&"text.literal"), "{names:?}");
+    assert!(names.contains(&"text.title"), "{names:?}");
+}
+
+#[test]
+fn every_builtin_language_produces_spans() {
+    let cases = [
+        ("a.json", "{\"a\": 1, \"b\": [true, null]}\n"),
+        ("a.html", "<div class=\"x\"><span>hi</span></div>\n"),
+        ("A.java", "class A { int f(String s) { return s.length(); } }\n"),
+        ("a.xml", "<root><item id=\"1\">x</item></root>\n"),
+        ("a.py", "def f(x: int) -> str:\n    return f\"{x}\"\n"),
+        ("a.yaml", "a: 1\nb:\n  - x\n"),
+        ("a.properties", "# c\nkey=value\n"),
+        ("a.conf", "server {\n  listen 80;\n}\n"),
+        ("a.ini", "[sec]\nk=v\n"),
+    ];
+    for (path, src) in cases {
+        let h = highlight::highlight(path, src);
+        assert_ne!(h.language, "", "{path} not detected");
+        assert!(!h.spans.is_empty(), "{path} produced no spans");
+        assert!(h.skipped.is_none(), "{path} skipped: {:?}", h.skipped);
+        assert_in_bounds(&h, src.len());
+    }
+}
+
+#[test]
+fn unknown_extension_is_skipped() {
+    let h = highlight::highlight("notes.txt", "hello world");
+    assert_eq!(h.skipped.as_deref(), Some("unsupported"));
+    assert!(h.spans.is_empty());
+}
+
+#[test]
+fn oversized_file_is_skipped() {
+    let big = "a".repeat(highlight::MAX_HIGHLIGHT_BYTES + 1);
+    let h = highlight::highlight("big.json", &big);
+    assert_eq!(h.skipped.as_deref(), Some("file_too_large"));
+    assert!(h.spans.is_empty());
+}
+
+#[test]
+fn repeated_calls_are_stable() {
+    let first = highlight::highlight("demo.jsp", JSP);
+    let second = highlight::highlight("demo.jsp", JSP);
+    assert_eq!(first.spans, second.spans);
+    assert_eq!(first.captures, second.captures);
+}
