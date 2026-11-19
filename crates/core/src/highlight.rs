@@ -90,14 +90,16 @@ fn sniff(text: &str) -> Option<&'static str> {
     {
         return Some("json");
     }
-    if lower.starts_with("<?xml") {
-        return Some("xml");
+    if lower.starts_with("<%") {
+        return Some("jsp");
     }
     if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
         return Some("html");
     }
-    if lower.starts_with("<%") {
-        return Some("jsp");
+    // Any other markup document: accept it as XML when the grammar parses it
+    // without errors, which covers fragments like `<ttroot>...</ttroot>`.
+    if lower.starts_with('<') && trimmed.len() <= 128 * 1024 && parses_as_xml(trimmed) {
+        return Some("xml");
     }
     if lower.starts_with("package ") || lower.contains("public class ") || lower.starts_with("import java") {
         return Some("java");
@@ -115,6 +117,30 @@ fn sniff(text: &str) -> Option<&'static str> {
         return Some("properties");
     }
     None
+}
+
+/// True when the XML grammar parses the text without error or missing nodes.
+fn parses_as_xml(text: &str) -> bool {
+    let language: Language = tree_sitter_xml::LANGUAGE_XML.into();
+    let mut parser = Parser::new();
+    if parser.set_language(&language).is_err() {
+        return false;
+    }
+    let Some(tree) = parser.parse(text, None) else {
+        return false;
+    };
+
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        if node.is_error() || node.is_missing() {
+            return false;
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            stack.push(child);
+        }
+    }
+    true
 }
 
 enum Resolved {
@@ -159,8 +185,7 @@ fn resolve(path: &str, language: Option<&str>, text: &str) -> Resolved {
     }
 }
 
-fn detect(path: &str) -> Option<&'static LangSpec> {
-    let base = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
+fn detect(path: &str) -> Option<&'static LangSpec> {    let base = Path::new(path).file_name()?.to_str()?.to_ascii_lowercase();
     if base == "dockerfile" || base == "makefile" {
         return None;
     }
