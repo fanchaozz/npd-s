@@ -831,3 +831,13 @@ kbd {
 .board-host .excalidraw {
   --color-primary: var(--accent);
 }
+
+/* The board menu is owned by this app: hide Excalidraw's external links and
+   help entry so they cannot be confused with app actions. */
+.board-host .dropdown-menu-group:has(> a[href]) {
+  display: none;
+}
+
+.board-host .dropdown-menu .dropdown-menu-item[data-testid="help-menu-item"] {
+  display: none !important;
+}

@@ -124,6 +124,14 @@ export function BoardHost({ tab, reloadToken, onReady, onDirty, onSettledText }:
     <div className="board-host">
       <Excalidraw
         initialData={initial.current}
+        UIOptions={{
+          canvasActions: {
+            loadScene: false,
+            saveToActiveFile: false,
+            toggleTheme: false,
+            export: false,
+          },
+        }}
         excalidrawAPI={(api) => {
           apiRef.current = api;
         }}

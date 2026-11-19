@@ -520,34 +520,33 @@ export default function App() {
         return;
       }
       const key = event.key.toLowerCase();
+      if (!["s", "n", "o", "b", "w"].includes(key)) return;
+
+      // Capture phase + stopPropagation: otherwise the board canvas swallows
+      // Ctrl+S with its own "save to file" download, which this app cannot track.
+      event.preventDefault();
+      event.stopPropagation();
       if (key === "s") {
-        event.preventDefault();
         if (activeId) void saveTab(activeId, { saveAs: event.shiftKey });
         return;
       }
       if (key === "n") {
-        event.preventDefault();
         if (event.shiftKey) newBoard();
         else newFile();
         return;
       }
       if (key === "o") {
-        event.preventDefault();
         void pickAndOpen();
         return;
       }
       if (key === "b") {
-        event.preventDefault();
         setSidebarOpen((open) => !open);
         return;
       }
-      if (key === "w") {
-        event.preventDefault();
-        if (activeId) void closeTab(activeId);
-      }
+      if (key === "w" && activeId) void closeTab(activeId);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [activeId, closeTab, newBoard, newFile, pickAndOpen, saveTab]);
 
   const startResize = (event: React.MouseEvent) => {
