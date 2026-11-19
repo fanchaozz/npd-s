@@ -5,15 +5,27 @@ import { EditorHost } from "./components/EditorHost";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import * as ipc from "./lib/ipc";
-import type { AppData, Highlight, Tab } from "./types";
+import type { AppData, Highlight, LanguageInfo, Tab } from "./types";
 
 const SIDEBAR_KEY = "npds.sidebar.open";
 const WIDTH_KEY = "npds.sidebar.width";
 const POLL_MS = 4000;
 
+let idSeed = 0;
+
+function newTabId(): string {
+  idSeed += 1;
+  return `t${Date.now().toString(36)}${idSeed}`;
+}
+
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;
+}
+
+function suggestedName(tab: Tab): string {
+  if (tab.path) return tab.path;
+  return tab.name.includes(".") ? tab.name : `${tab.name}.txt`;
 }
 
 function highlightNote(highlight: Highlight): string | null {
@@ -24,6 +36,8 @@ function highlightNote(highlight: Highlight): string | null {
       return "语法高亮结果过多，已截断";
     case "unsupported":
       return "该文件类型暂无语法高亮";
+    case "no_spans":
+      return null;
     default:
       return null;
   }
@@ -39,6 +53,7 @@ export default function App() {
   const [data, setData] = useState<AppData>({ recents: [], groups: [] });
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [languages, setLanguages] = useState<LanguageInfo[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "0");
   const [sidebarWidth, setSidebarWidth] = useState(() => readNumber(WIDTH_KEY, 248));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -55,23 +70,23 @@ export default function App() {
 
   tabsRef.current = tabs;
 
-  const updateTab = useCallback((path: string, patch: Partial<Tab>) => {
-    setTabs((prev) => prev.map((tab) => (tab.path === path ? { ...tab, ...patch } : tab)));
+  const updateTab = useCallback((id: string, patch: Partial<Tab>) => {
+    setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
   }, []);
 
   const requestHighlight = useCallback(
-    (path: string, text: string) => {
-      const seq = (seqRef.current.get(path) ?? 0) + 1;
-      seqRef.current.set(path, seq);
+    (id: string, text: string, path: string | null, language: string | null) => {
+      const seq = (seqRef.current.get(id) ?? 0) + 1;
+      seqRef.current.set(id, seq);
       ipc
-        .highlightText(path, text)
+        .highlightText(path ?? "untitled", text, language)
         .then((highlight) => {
-          if (seqRef.current.get(path) !== seq) return;
-          updateTab(path, { highlight, highlightNote: highlightNote(highlight) });
+          if (seqRef.current.get(id) !== seq) return;
+          updateTab(id, { highlight, highlightNote: highlightNote(highlight) });
         })
         .catch((error) => {
-          if (seqRef.current.get(path) !== seq) return;
-          updateTab(path, { highlightNote: `语法高亮失败：${String(error)}` });
+          if (seqRef.current.get(id) !== seq) return;
+          updateTab(id, { highlightNote: `语法高亮失败：${String(error)}` });
         });
     },
     [updateTab],
@@ -79,15 +94,22 @@ export default function App() {
 
   const openPath = useCallback(
     async (path: string) => {
-      setActiveId(path);
+      const existing = tabsRef.current.find((tab) => tab.path === path);
+      if (existing) {
+        setActiveId(existing.id);
+        return;
+      }
       // Guards against double invocation (StrictMode) and rapid repeat clicks,
       // both of which race ahead of the tabs state commit.
-      if (tabsRef.current.some((tab) => tab.path === path) || opening.current.has(path)) return;
+      if (opening.current.has(path)) return;
       opening.current.add(path);
 
+      const id = newTabId();
       setTabs((prev) => [
         ...prev,
         {
+          id,
+          kind: "file",
           path,
           name: baseName(path),
           text: "",
@@ -96,44 +118,62 @@ export default function App() {
           encoding: "utf-8",
           eol: "lf",
           dirty: false,
+          language: null,
           highlight: null,
           highlightNote: null,
           status: "loading",
         },
       ]);
+      setActiveId(id);
 
       try {
         const doc = await ipc.readFile(path);
-        setTabs((prev) =>
-          prev.map((tab) =>
-            tab.path === path
-              ? {
-                  ...tab,
-                  name: doc.name,
-                  text: doc.text,
-                  savedText: doc.text,
-                  mtime_ms: doc.mtime_ms,
-                  encoding: doc.encoding,
-                  eol: doc.eol,
-                  status: "ready",
-                }
-              : tab,
-          ),
-        );
+        updateTab(id, {
+          name: doc.name,
+          text: doc.text,
+          savedText: doc.text,
+          mtime_ms: doc.mtime_ms,
+          encoding: doc.encoding,
+          eol: doc.eol,
+          status: "ready",
+        });
         ipc.recordOpen(path).then(setData).catch(() => undefined);
-        requestHighlight(path, doc.text);
+        requestHighlight(id, doc.text, path, null);
       } catch (error) {
-        setTabs((prev) =>
-          prev.map((tab) =>
-            tab.path === path ? { ...tab, status: "error", error: String(error) } : tab,
-          ),
-        );
+        updateTab(id, { status: "error", error: String(error) });
       } finally {
         opening.current.delete(path);
       }
     },
-    [requestHighlight],
+    [requestHighlight, updateTab],
   );
+
+  const newFile = useCallback(() => {
+    const id = newTabId();
+    const count = tabsRef.current.filter((tab) => tab.kind === "untitled").length + 1;
+    const name = `未命名 ${count}`;
+    setTabs((prev) => [
+      ...prev,
+      {
+        id,
+        kind: "untitled",
+        path: null,
+        name,
+        text: "",
+        savedText: "",
+        mtime_ms: 0,
+        encoding: "utf-8",
+        eol: "lf",
+        dirty: false,
+        language: null,
+        highlight: null,
+        highlightNote: null,
+        status: "ready",
+      },
+    ]);
+    setActiveId(id);
+    void ipc.draftSave(id, name, "", null).catch(() => undefined);
+  }, []);
 
   const pickAndOpen = useCallback(async () => {
     try {
@@ -145,20 +185,57 @@ export default function App() {
   }, [openPath]);
 
   const saveTab = useCallback(
-    async (path: string, force = false) => {
-      const tab = tabsRef.current.find((item) => item.path === path);
+    async (id: string, options: { force?: boolean; saveAs?: boolean } = {}) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
       if (!tab || tab.status !== "ready") return;
-      const view = views.current.get(path);
+      const view = views.current.get(id);
       const text = view ? view.state.doc.toString() : tab.text;
+
+      if (tab.kind === "untitled" || options.saveAs) {
+        let target: string | null = null;
+        try {
+          target = await ipc.pickSavePath(suggestedName(tab));
+        } catch (error) {
+          setNotice(String(error));
+          return;
+        }
+        if (!target) return;
+        try {
+          const result = await ipc.saveFileAs(target, text, tab.encoding, tab.eol);
+          updateTab(id, {
+            kind: "file",
+            path: target,
+            name: baseName(target),
+            mtime_ms: result.mtime_ms,
+            savedText: text,
+            dirty: false,
+            externalChange: false,
+          });
+          await ipc.draftDelete(id).catch(() => undefined);
+          ipc.recordOpen(target).then(setData).catch(() => undefined);
+          requestHighlight(id, text, target, tab.language);
+        } catch (error) {
+          setNotice(String(error));
+        }
+        return;
+      }
+
       try {
-        const result = await ipc.saveFile(path, text, tab.mtime_ms, tab.encoding, tab.eol, force);
-        updateTab(path, {
+        const result = await ipc.saveFile(
+          tab.path!,
+          text,
+          tab.mtime_ms,
+          tab.encoding,
+          tab.eol,
+          options.force ?? false,
+        );
+        updateTab(id, {
           mtime_ms: result.mtime_ms,
           savedText: text,
           dirty: false,
           externalChange: false,
         });
-        requestHighlight(path, text);
+        requestHighlight(id, text, tab.path, tab.language);
       } catch (error) {
         const message = String(error);
         if (message.includes("conflict")) {
@@ -166,7 +243,7 @@ export default function App() {
             "文件在磁盘上已被其他程序修改。仍要用当前内容覆盖吗？",
             "保存冲突",
           );
-          if (overwrite) await saveTab(path, true);
+          if (overwrite) await saveTab(id, { force: true });
           return;
         }
         setNotice(message);
@@ -175,36 +252,42 @@ export default function App() {
     [requestHighlight, updateTab],
   );
 
-  const closeTab = useCallback(async (path: string) => {
-    const tab = tabsRef.current.find((item) => item.path === path);
+  const closeTab = useCallback(async (id: string) => {
+    const tab = tabsRef.current.find((item) => item.id === id);
     if (!tab) return;
     if (tab.dirty) {
       const discard = await ipc.confirmDialog("有未保存的修改，确定关闭吗？", "关闭标签");
       if (!discard) return;
     }
-    const index = tabsRef.current.findIndex((item) => item.path === path);
-    const remaining = tabsRef.current.filter((item) => item.path !== path);
+    if (tab.kind === "untitled") {
+      await ipc.draftDelete(id).catch(() => undefined);
+    }
+
+    const index = tabsRef.current.findIndex((item) => item.id === id);
+    const remaining = tabsRef.current.filter((item) => item.id !== id);
     setTabs(remaining);
-    views.current.delete(path);
-    seqRef.current.delete(path);
-    window.clearTimeout(settleTimers.current.get(path));
-    settleTimers.current.delete(path);
+    views.current.delete(id);
+    seqRef.current.delete(id);
+    window.clearTimeout(settleTimers.current.get(id));
+    settleTimers.current.delete(id);
     setActiveId((current) => {
-      if (current !== path) return current;
+      if (current !== id) return current;
       const next = remaining[index] ?? remaining[index - 1];
-      return next ? next.path : null;
+      return next ? next.id : null;
     });
   }, []);
 
   const reloadTab = useCallback(
-    async (path: string) => {
+    async (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab?.path) return;
       try {
-        const doc = await ipc.readFile(path);
-        const view = views.current.get(path);
+        const doc = await ipc.readFile(tab.path);
+        const view = views.current.get(id);
         if (view) {
           view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc.text } });
         }
-        updateTab(path, {
+        updateTab(id, {
           text: doc.text,
           savedText: doc.text,
           mtime_ms: doc.mtime_ms,
@@ -215,9 +298,24 @@ export default function App() {
           status: "ready",
           error: undefined,
         });
-        requestHighlight(path, doc.text);
+        requestHighlight(id, doc.text, tab.path, tab.language);
       } catch (error) {
         setNotice(String(error));
+      }
+    },
+    [requestHighlight, updateTab],
+  );
+
+  const changeLanguage = useCallback(
+    (id: string, language: string | null) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) return;
+      updateTab(id, { language });
+      const view = views.current.get(id);
+      const text = view ? view.state.doc.toString() : tab.text;
+      requestHighlight(id, text, tab.path, language);
+      if (tab.kind === "untitled") {
+        void ipc.draftSave(id, tab.name, text, language).catch(() => undefined);
       }
     },
     [requestHighlight, updateTab],
@@ -228,18 +326,25 @@ export default function App() {
   }, []);
 
   const onDirty = useCallback(
-    (path: string) => {
-      const tab = tabsRef.current.find((item) => item.path === path);
-      if (tab && !tab.dirty) updateTab(path, { dirty: true });
+    (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (tab && !tab.dirty) updateTab(id, { dirty: true });
     },
     [updateTab],
   );
 
   const onSettledText = useCallback(
-    (path: string, text: string) => {
-      window.clearTimeout(settleTimers.current.get(path));
-      const timer = window.setTimeout(() => requestHighlight(path, text), 250);
-      settleTimers.current.set(path, timer);
+    (id: string, text: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) return;
+      window.clearTimeout(settleTimers.current.get(id));
+      const timer = window.setTimeout(() => {
+        requestHighlight(id, text, tab.path, tab.language);
+        if (tab.kind === "untitled") {
+          void ipc.draftSave(id, tab.name, text, tab.language).catch(() => undefined);
+        }
+      }, 250);
+      settleTimers.current.set(id, timer);
     },
     [requestHighlight],
   );
@@ -250,10 +355,11 @@ export default function App() {
     setMenu({ x: event.clientX, y: event.clientY, items });
   }, []);
 
-  const activeTab = tabs.find((tab) => tab.path === activeId) ?? null;
+  const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
 
   useEffect(() => {
     ipc.appState().then(setData).catch((error) => setNotice(String(error)));
+    ipc.languages().then(setLanguages).catch(() => undefined);
     ipc
       .initialFiles()
       .then((paths) => {
@@ -261,6 +367,36 @@ export default function App() {
       })
       .catch(() => undefined);
   }, [openPath]);
+
+  useEffect(() => {
+    ipc
+      .draftList()
+      .then((drafts) => {
+        if (drafts.length === 0) return;
+        const restored: Tab[] = drafts.map((draft) => ({
+          id: draft.id,
+          kind: "untitled",
+          path: null,
+          name: draft.name,
+          text: draft.text,
+          savedText: draft.text,
+          mtime_ms: 0,
+          encoding: "utf-8",
+          eol: "lf",
+          dirty: true,
+          language: draft.language,
+          highlight: null,
+          highlightNote: null,
+          status: "ready",
+        }));
+        setTabs((prev) => [...prev, ...restored.filter((r) => !prev.some((p) => p.id === r.id))]);
+        setActiveId((current) => current ?? restored[0].id);
+        for (const tab of restored) {
+          requestHighlight(tab.id, tab.text, null, tab.language);
+        }
+      })
+      .catch(() => undefined);
+  }, [requestHighlight]);
 
   useEffect(() => {
     if (!ipc.isDesktop) return;
@@ -304,13 +440,14 @@ export default function App() {
 
   useEffect(() => {
     const timer = window.setInterval(async () => {
-      const open = tabsRef.current.filter((tab) => tab.status === "ready").map((tab) => tab.path);
-      if (open.length === 0) return;
+      const tracked = tabsRef.current.filter((tab) => tab.kind === "file" && tab.path);
+      if (tracked.length === 0) return;
+      const paths = tracked.map((tab) => tab.path!) as string[];
       try {
-        const current = await ipc.mtimes(open);
+        const current = await ipc.mtimes(paths);
         setTabs((prev) =>
           prev.map((tab) => {
-            const index = open.indexOf(tab.path);
+            const index = paths.indexOf(tab.path ?? "");
             if (index < 0 || current[index] == null) return tab;
             if (current[index] !== tab.mtime_ms && !tab.externalChange) {
               return { ...tab, externalChange: true };
@@ -328,31 +465,39 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        if (activeId) void saveTab(activeId);
+      if (!mod) {
+        if (event.key === "Escape") setMenu(null);
         return;
       }
-      if (mod && event.key.toLowerCase() === "o") {
+      const key = event.key.toLowerCase();
+      if (key === "s") {
+        event.preventDefault();
+        if (activeId) void saveTab(activeId, { saveAs: event.shiftKey });
+        return;
+      }
+      if (key === "n") {
+        event.preventDefault();
+        newFile();
+        return;
+      }
+      if (key === "o") {
         event.preventDefault();
         void pickAndOpen();
         return;
       }
-      if (mod && event.key.toLowerCase() === "b") {
+      if (key === "b") {
         event.preventDefault();
         setSidebarOpen((open) => !open);
         return;
       }
-      if (mod && event.key.toLowerCase() === "w") {
+      if (key === "w") {
         event.preventDefault();
         if (activeId) void closeTab(activeId);
-        return;
       }
-      if (event.key === "Escape") setMenu(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeId, closeTab, pickAndOpen, saveTab]);
+  }, [activeId, closeTab, newFile, pickAndOpen, saveTab]);
 
   const startResize = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -380,6 +525,9 @@ export default function App() {
         >
           ☰
         </button>
+        <button type="button" className="ghost" onClick={newFile} title="新建文件 (Ctrl+N)">
+          新建
+        </button>
         <button type="button" className="ghost" onClick={() => void pickAndOpen()}>
           打开文件
         </button>
@@ -390,11 +538,11 @@ export default function App() {
         <button
           type="button"
           className="ghost"
-          disabled={!activeTab?.dirty}
-          title="保存 (Ctrl+S)"
+          disabled={!activeTab || activeTab.status !== "ready"}
+          title={activeTab?.kind === "untitled" ? "保存到指定路径 (Ctrl+S)" : "保存 (Ctrl+S)"}
           onClick={() => activeId && void saveTab(activeId)}
         >
-          保存
+          {activeTab?.kind === "untitled" ? "另存为" : "保存"}
         </button>
       </header>
 
@@ -404,7 +552,7 @@ export default function App() {
             <aside className="sidebar-host" style={{ width: sidebarWidth }}>
               <Sidebar
                 data={data}
-                activePath={activeId}
+                activePath={activeTab?.path ?? null}
                 onOpen={(path) => void openPath(path)}
                 onPickFile={() => void pickAndOpen()}
                 onMenu={openMenu}
@@ -430,20 +578,26 @@ export default function App() {
             tabs={tabs}
             activeId={activeId}
             onActivate={setActiveId}
-            onClose={(path) => void closeTab(path)}
+            onClose={(id) => void closeTab(id)}
           />
 
           <div className="editor-area">
             {tabs.length === 0 && (
               <div className="welcome">
                 <h1>npd-s</h1>
-                <p>打开任意文件即可查看与编辑，无需选择项目目录。</p>
-                <button type="button" className="primary" onClick={() => void pickAndOpen()}>
-                  打开文件
-                </button>
+                <p>新建文件，或打开任意路径的文件；未保存的内容会在关闭后自动保留。</p>
+                <div className="welcome-actions">
+                  <button type="button" className="primary" onClick={newFile}>
+                    新建文件
+                  </button>
+                  <button type="button" className="ghost bordered" onClick={() => void pickAndOpen()}>
+                    打开文件
+                  </button>
+                </div>
                 <ul className="shortcuts">
+                  <li><kbd>Ctrl</kbd> + <kbd>N</kbd> 新建文件</li>
                   <li><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开文件</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存 / 另存为</li>
                   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
                   <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
                 </ul>
@@ -453,11 +607,11 @@ export default function App() {
             {tabs.map((tab) => {
               if (tab.status === "error") {
                 return (
-                  <div key={tab.path} className="tab-panel" hidden={tab.path !== activeId}>
+                  <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
                     <div className="error-panel">
                       <h2>无法打开 {tab.name}</h2>
                       <p>{tab.error}</p>
-                      <button type="button" className="ghost" onClick={() => void closeTab(tab.path)}>
+                      <button type="button" className="ghost" onClick={() => void closeTab(tab.id)}>
                         关闭标签
                       </button>
                     </div>
@@ -466,18 +620,18 @@ export default function App() {
               }
               if (tab.status === "loading") {
                 return (
-                  <div key={tab.path} className="tab-panel" hidden={tab.path !== activeId}>
+                  <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
                     <div className="loading">正在读取…</div>
                   </div>
                 );
               }
               return (
-                <div key={tab.path} className="tab-panel" hidden={tab.path !== activeId}>
+                <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
                   <EditorHost
                     tab={tab}
-                    active={tab.path === activeId}
+                    active={tab.id === activeId}
                     highlight={tab.highlight}
-                    onMount={(path, view) => views.current.set(path, view)}
+                    onMount={(id, view) => views.current.set(id, view)}
                     onDirty={onDirty}
                     onSettledText={onSettledText}
                   />
@@ -488,13 +642,13 @@ export default function App() {
             {activeTab?.externalChange && (
               <div className="banner">
                 磁盘上的文件已被修改。
-                <button type="button" className="link" onClick={() => void reloadTab(activeTab.path)}>
+                <button type="button" className="link" onClick={() => void reloadTab(activeTab.id)}>
                   重新加载
                 </button>
                 <button
                   type="button"
                   className="link"
-                  onClick={() => updateTab(activeTab.path, { externalChange: false })}
+                  onClick={() => updateTab(activeTab.id, { externalChange: false })}
                 >
                   忽略
                 </button>
@@ -503,12 +657,30 @@ export default function App() {
           </div>
 
           <footer className="statusbar">
-            <span className="status-path" title={activeTab?.path ?? ""}>
-              {activeTab?.path ?? ""}
+            <span className="status-path" title={activeTab?.path ?? activeTab?.name ?? ""}>
+              {activeTab?.path ?? (activeTab ? "未保存的新文件" : "")}
             </span>
             <span>{activeTab?.highlight?.language ?? ""}</span>
             <span>{activeTab ? `${activeTab.encoding} · ${activeTab.eol}` : ""}</span>
             <span className="status-note">{activeTab?.highlightNote ?? ""}</span>
+            <label className="lang-picker">
+              语法
+              <select
+                value={activeTab?.language ?? "auto"}
+                disabled={!activeTab}
+                onChange={(event) =>
+                  activeTab &&
+                  changeLanguage(activeTab.id, event.target.value === "auto" ? null : event.target.value)
+                }
+              >
+                <option value="auto">自动</option>
+                {languages.map((language) => (
+                  <option key={language.id} value={language.id}>
+                    {language.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           </footer>
         </main>
       </div>

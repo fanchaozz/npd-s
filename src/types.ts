@@ -39,7 +39,10 @@ export interface AppData {
 }
 
 export interface Tab {
-  path: string;
+  /** Stable across renames and save-as so editor instances are never remounted. */
+  id: string;
+  kind: "file" | "untitled";
+  path: string | null;
   name: string;
   text: string;
   savedText: string;
@@ -47,9 +50,25 @@ export interface Tab {
   encoding: string;
   eol: string;
   dirty: boolean;
+  /** Manual language selection; null means "detect from the path". */
+  language: string | null;
   highlight: Highlight | null;
   highlightNote: string | null;
   status: "loading" | "ready" | "error";
   error?: string;
   externalChange?: boolean;
+}
+
+export interface Draft {
+  id: string;
+  name: string;
+  language: string | null;
+  updated_at: number;
+  text: string;
+}
+
+export interface LanguageInfo {
+  id: string;
+  name: string;
+  extensions: string[];
 }

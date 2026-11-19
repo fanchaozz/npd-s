@@ -3,8 +3,8 @@ import type { Tab } from "../types";
 interface TabBarProps {
   tabs: Tab[];
   activeId: string | null;
-  onActivate: (path: string) => void;
-  onClose: (path: string) => void;
+  onActivate: (id: string) => void;
+  onClose: (id: string) => void;
 }
 
 export function TabBar({ tabs, activeId, onActivate, onClose }: TabBarProps) {
@@ -13,16 +13,16 @@ export function TabBar({ tabs, activeId, onActivate, onClose }: TabBarProps) {
     <div className="tab-bar" role="tablist">
       {tabs.map((tab) => (
         <div
-          key={tab.path}
+          key={tab.id}
           role="tab"
-          aria-selected={tab.path === activeId}
-          className={`tab${tab.path === activeId ? " active" : ""}${tab.dirty ? " dirty" : ""}`}
-          title={tab.path}
-          onClick={() => onActivate(tab.path)}
+          aria-selected={tab.id === activeId}
+          className={`tab${tab.id === activeId ? " active" : ""}${tab.dirty ? " dirty" : ""}`}
+          title={tab.path ?? tab.name}
+          onClick={() => onActivate(tab.id)}
           onAuxClick={(event) => {
             if (event.button === 1) {
               event.preventDefault();
-              onClose(tab.path);
+              onClose(tab.id);
             }
           }}
         >
@@ -34,7 +34,7 @@ export function TabBar({ tabs, activeId, onActivate, onClose }: TabBarProps) {
             aria-label="关闭"
             onClick={(event) => {
               event.stopPropagation();
-              onClose(tab.path);
+              onClose(tab.id);
             }}
           >
             ×

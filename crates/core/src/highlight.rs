@@ -11,9 +11,17 @@ pub const MAX_SPANS: usize = 150_000;
 
 pub struct LangSpec {
     pub id: &'static str,
+    pub name: &'static str,
     pub extensions: &'static [&'static str],
     language: Language,
     query: Query,
+}
+
+#[derive(Serialize)]
+pub struct LanguageInfo {
+    pub id: String,
+    pub name: String,
+    pub extensions: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -27,11 +35,18 @@ pub struct Highlight {
 }
 
 fn builtin() -> Vec<LangSpec> {
-    fn spec(id: &'static str, extensions: &'static [&'static str], language: Language, query: &str) -> LangSpec {
+    fn spec(
+        id: &'static str,
+        name: &'static str,
+        extensions: &'static [&'static str],
+        language: Language,
+        query: &str,
+    ) -> LangSpec {
         let compiled = Query::new(&language, query)
             .unwrap_or_else(|e| panic!("builtin query for {id} failed to compile: {e}"));
         LangSpec {
             id,
+            name,
             extensions,
             language,
             query: compiled,
@@ -40,14 +55,15 @@ fn builtin() -> Vec<LangSpec> {
 
     let xml: Language = tree_sitter_xml::LANGUAGE_XML.into();
     vec![
-        spec("json", &["json"], tree_sitter_json::LANGUAGE.into(), tree_sitter_json::HIGHLIGHTS_QUERY),
-        spec("html", &["html", "htm"], tree_sitter_html::LANGUAGE.into(), tree_sitter_html::HIGHLIGHTS_QUERY),
-        spec("java", &["java"], tree_sitter_java::LANGUAGE.into(), tree_sitter_java::HIGHLIGHTS_QUERY),
-        spec("xml", &["xml", "xsl", "xslt", "pom"], xml, tree_sitter_xml::XML_HIGHLIGHT_QUERY),
-        spec("python", &["py", "pyw"], tree_sitter_python::LANGUAGE.into(), tree_sitter_python::HIGHLIGHTS_QUERY),
-        spec("yaml", &["yaml", "yml"], tree_sitter_yaml::LANGUAGE.into(), tree_sitter_yaml::HIGHLIGHTS_QUERY),
+        spec("json", "JSON", &["json"], tree_sitter_json::LANGUAGE.into(), tree_sitter_json::HIGHLIGHTS_QUERY),
+        spec("html", "HTML", &["html", "htm"], tree_sitter_html::LANGUAGE.into(), tree_sitter_html::HIGHLIGHTS_QUERY),
+        spec("java", "Java", &["java"], tree_sitter_java::LANGUAGE.into(), tree_sitter_java::HIGHLIGHTS_QUERY),
+        spec("xml", "XML", &["xml", "xsl", "xslt", "pom"], xml, tree_sitter_xml::XML_HIGHLIGHT_QUERY),
+        spec("python", "Python", &["py", "pyw"], tree_sitter_python::LANGUAGE.into(), tree_sitter_python::HIGHLIGHTS_QUERY),
+        spec("yaml", "YAML", &["yaml", "yml"], tree_sitter_yaml::LANGUAGE.into(), tree_sitter_yaml::HIGHLIGHTS_QUERY),
         spec(
             "properties",
+            "Properties",
             &["properties", "conf", "cfg", "ini", "env"],
             tree_sitter_properties::LANGUAGE.into(),
             tree_sitter_properties::HIGHLIGHTS_QUERY,
@@ -322,14 +338,55 @@ fn flatten(spans: Vec<RawSpan>) -> Vec<u32> {
     flat
 }
 
-pub fn highlight(path: &str, text: &str) -> Highlight {
+fn run_spec(spec: &LangSpec, text: &str, names: &mut Names, spans: &mut Vec<RawSpan>) {
+    let mut parser = Parser::new();
+    if parser.set_language(&spec.language).is_ok() {
+        if let Some(tree) = parser.parse(text, None) {
+            collect(&spec.query, tree.root_node(), text.as_bytes(), 0, names, spans);
+        }
+    }
+}
+
+fn empty(language: &str, skipped: Option<&str>) -> Highlight {
+    Highlight {
+        spans: Vec::new(),
+        captures: Vec::new(),
+        language: language.to_string(),
+        skipped: skipped.map(|s| s.to_string()),
+    }
+}
+
+/// Languages offered by the editor's language picker, in display order.
+pub fn languages() -> Vec<LanguageInfo> {
+    let mut list = vec![
+        LanguageInfo {
+            id: "plaintext".to_string(),
+            name: "纯文本".to_string(),
+            extensions: Vec::new(),
+        },
+        LanguageInfo {
+            id: "jsp".to_string(),
+            name: "JSP".to_string(),
+            extensions: vec!["jsp".to_string()],
+        },
+        LanguageInfo {
+            id: "markdown".to_string(),
+            name: "Markdown".to_string(),
+            extensions: vec!["md".to_string(), "markdown".to_string()],
+        },
+    ];
+    list.extend(registry().iter().map(|spec| LanguageInfo {
+        id: spec.id.to_string(),
+        name: spec.name.to_string(),
+        extensions: spec.extensions.iter().map(|e| e.to_string()).collect(),
+    }));
+    list
+}
+
+/// `language` overrides extension detection when it names a known language.
+pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
     if text.len() > MAX_HIGHLIGHT_BYTES {
-        return Highlight {
-            spans: Vec::new(),
-            captures: Vec::new(),
-            language: String::new(),
-            skipped: Some("file_too_large".to_string()),
-        };
+        return empty("", Some("file_too_large"));
     }
 
     let ext = Path::new(path)
@@ -338,35 +395,44 @@ pub fn highlight(path: &str, text: &str) -> Highlight {
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
 
+    let forced = language.filter(|l| !l.is_empty() && *l != "auto");
+
     let mut names = Names(Vec::new());
     let mut spans: Vec<RawSpan> = Vec::new();
-    let language = match ext.as_str() {
-        "jsp" => {
+
+    let id = match forced {
+        Some("plaintext") => return empty("plaintext", None),
+        Some("jsp") => {
             highlight_jsp(text, &mut names, &mut spans);
-            "jsp".to_string()
+            "jsp"
         }
-        "md" | "markdown" => {
+        Some("markdown") => {
             highlight_markdown(text, &mut names, &mut spans);
-            "markdown".to_string()
+            "markdown"
         }
-        _ => match detect(path) {
+        Some(other) => match registry().iter().find(|spec| spec.id == other) {
             Some(spec) => {
-                let mut parser = Parser::new();
-                if parser.set_language(&spec.language).is_ok() {
-                    if let Some(tree) = parser.parse(text, None) {
-                        collect(&spec.query, tree.root_node(), text.as_bytes(), 0, &mut names, &mut spans);
-                    }
-                }
-                spec.id.to_string()
+                run_spec(spec, text, &mut names, &mut spans);
+                spec.id
             }
-            None => {
-                return Highlight {
-                    spans: Vec::new(),
-                    captures: Vec::new(),
-                    language: String::new(),
-                    skipped: Some("unsupported".to_string()),
-                }
+            None => return empty("plaintext", None),
+        },
+        None => match ext.as_str() {
+            "jsp" => {
+                highlight_jsp(text, &mut names, &mut spans);
+                "jsp"
             }
+            "md" | "markdown" => {
+                highlight_markdown(text, &mut names, &mut spans);
+                "markdown"
+            }
+            _ => match detect(path) {
+                Some(spec) => {
+                    run_spec(spec, text, &mut names, &mut spans);
+                    spec.id
+                }
+                None => return empty("", Some("unsupported")),
+            },
         },
     };
 
@@ -375,7 +441,7 @@ pub fn highlight(path: &str, text: &str) -> Highlight {
         return Highlight {
             spans: Vec::new(),
             captures: Vec::new(),
-            language,
+            language: id.to_string(),
             skipped: Some("no_spans".to_string()),
         };
     }
@@ -383,7 +449,7 @@ pub fn highlight(path: &str, text: &str) -> Highlight {
     Highlight {
         spans: flatten(to_utf16_offsets(spans, text)),
         captures: names.0,
-        language,
+        language: id.to_string(),
         skipped: truncated,
     }
 }

@@ -28,7 +28,7 @@ fn assert_in_bounds(h: &highlight::Highlight, len: usize) {
 
 #[test]
 fn jsp_splits_html_and_java() {
-    let h = highlight::highlight("demo.jsp", JSP);
+    let h = highlight::highlight("demo.jsp", JSP, None);
     assert_eq!(h.language, "jsp");
     assert!(h.skipped.is_none(), "unexpected skip: {:?}", h.skipped);
     assert!(!h.spans.is_empty());
@@ -55,7 +55,7 @@ fn jsp_splits_html_and_java() {
 #[test]
 fn markdown_merges_block_and_inline() {
     let src = "# 标题\n\n含 **粗体** 与 `code`。\n\n```java\nclass A {}\n```\n";
-    let h = highlight::highlight("readme.md", src);
+    let h = highlight::highlight("readme.md", src, None);
     assert_eq!(h.language, "markdown");
     assert_in_bounds(&h, src.len());
     let names = capture_names(&h);
@@ -78,7 +78,7 @@ fn every_builtin_language_produces_spans() {
         ("a.ini", "[sec]\nk=v\n"),
     ];
     for (path, src) in cases {
-        let h = highlight::highlight(path, src);
+        let h = highlight::highlight(path, src, None);
         assert_ne!(h.language, "", "{path} not detected");
         assert!(!h.spans.is_empty(), "{path} produced no spans");
         assert!(h.skipped.is_none(), "{path} skipped: {:?}", h.skipped);
@@ -88,7 +88,7 @@ fn every_builtin_language_produces_spans() {
 
 #[test]
 fn unknown_extension_is_skipped() {
-    let h = highlight::highlight("notes.txt", "hello world");
+    let h = highlight::highlight("notes.txt", "hello world", None);
     assert_eq!(h.skipped.as_deref(), Some("unsupported"));
     assert!(h.spans.is_empty());
 }
@@ -96,15 +96,15 @@ fn unknown_extension_is_skipped() {
 #[test]
 fn oversized_file_is_skipped() {
     let big = "a".repeat(highlight::MAX_HIGHLIGHT_BYTES + 1);
-    let h = highlight::highlight("big.json", &big);
+    let h = highlight::highlight("big.json", &big, None);
     assert_eq!(h.skipped.as_deref(), Some("file_too_large"));
     assert!(h.spans.is_empty());
 }
 
 #[test]
 fn repeated_calls_are_stable() {
-    let first = highlight::highlight("demo.jsp", JSP);
-    let second = highlight::highlight("demo.jsp", JSP);
+    let first = highlight::highlight("demo.jsp", JSP, None);
+    let second = highlight::highlight("demo.jsp", JSP, None);
     assert_eq!(first.spans, second.spans);
     assert_eq!(first.captures, second.captures);
 }
@@ -127,7 +127,7 @@ fn slice_utf16(text: &str, start: u32, end: u32) -> String {
 #[test]
 fn spans_stay_aligned_across_multibyte_text() {
     let src = "/** 中文注解 */\npublic class Demo {\n    private String 名称 = \"值\";\n    void run() { if (名称 != null) { return; } }\n}\n";
-    let h = highlight::highlight("Demo.java", src);
+    let h = highlight::highlight("Demo.java", src, None);
 
     let mut keywords = Vec::new();
     let mut comments = Vec::new();
@@ -160,7 +160,7 @@ fn spans_stay_aligned_across_multibyte_text() {
 #[test]
 fn overlapping_patterns_resolve_to_one_capture() {
     let src = "{\"name\": \"value\", \"n\": 1}";
-    let h = highlight::highlight("a.json", src);
+    let h = highlight::highlight("a.json", src, None);
 
     let mut keys = Vec::new();
     let mut strings = Vec::new();
@@ -174,4 +174,28 @@ fn overlapping_patterns_resolve_to_one_capture() {
     }
     assert_eq!(keys, vec!["\"name\"", "\"n\""]);
     assert_eq!(strings, vec!["\"value\""]);
+}
+
+#[test]
+fn language_override_wins_over_extension() {
+    let src = "{\"a\": 1}";
+    let forced = highlight::highlight("notes.txt", src, Some("json"));
+    assert_eq!(forced.language, "json");
+    assert!(!forced.spans.is_empty(), "override should highlight");
+
+    let plain = highlight::highlight("Demo.java", "public class A {}", Some("plaintext"));
+    assert_eq!(plain.language, "plaintext");
+    assert!(plain.spans.is_empty());
+
+    let unknown = highlight::highlight("Demo.java", "public class A {}", Some("brainfuck"));
+    assert_eq!(unknown.language, "plaintext");
+    assert!(unknown.spans.is_empty());
+}
+
+#[test]
+fn language_picker_lists_specials_and_builtins() {
+    let ids: Vec<String> = highlight::languages().into_iter().map(|l| l.id).collect();
+    for expected in ["plaintext", "jsp", "markdown", "json", "java", "properties"] {
+        assert!(ids.iter().any(|id| id == expected), "missing {expected}: {ids:?}");
+    }
 }

@@ -1,4 +1,4 @@
-import type { AppData, FileDoc, Highlight, SaveResult } from "../types";
+import type { AppData, Draft, FileDoc, Highlight, LanguageInfo, SaveResult } from "../types";
 
 const internals = "__TAURI_INTERNALS__" in window;
 
@@ -34,10 +34,48 @@ export async function saveFile(
     : (await mock()).mockSave(path, text, mtimeMs, force);
 }
 
-export async function highlightText(path: string, text: string): Promise<Highlight> {
+export async function highlightText(
+  path: string,
+  text: string,
+  language: string | null,
+): Promise<Highlight> {
   return internals
-    ? call<Highlight>("highlight_text", { path, text })
-    : (await mock()).mockHighlight(path, text);
+    ? call<Highlight>("highlight_text", { path, text, language })
+    : (await mock()).mockHighlight(path, text, language);
+}
+
+export async function saveFileAs(
+  path: string,
+  text: string,
+  encoding: string,
+  eol: string,
+): Promise<SaveResult> {
+  return internals
+    ? call<SaveResult>("save_file_as", { path, text, encoding, eol })
+    : (await mock()).mockSave(path, text, 0, true);
+}
+
+export async function languages(): Promise<LanguageInfo[]> {
+  return internals ? call<LanguageInfo[]>("languages") : (await mock()).mockLanguages();
+}
+
+export async function draftList(): Promise<Draft[]> {
+  return internals ? call<Draft[]>("draft_list") : (await mock()).mockDraftList();
+}
+
+export async function draftSave(
+  id: string,
+  name: string,
+  text: string,
+  language: string | null,
+): Promise<void> {
+  if (!internals) return (await mock()).mockDraftSave(id, name, text, language);
+  await call<void>("draft_save", { id, name, text, language });
+}
+
+export async function draftDelete(id: string): Promise<void> {
+  if (!internals) return (await mock()).mockDraftDelete(id);
+  await call<void>("draft_delete", { id });
 }
 
 /** Drops directories and missing paths, so only openable files reach the tabs. */
@@ -95,6 +133,15 @@ export async function pickFile(): Promise<string | null> {
     directory: false,
     title: "打开文件",
   });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function pickSavePath(defaultName: string): Promise<string | null> {
+  if (!internals) {
+    return `C:/samples/${defaultName}`;
+  }
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const picked = await save({ defaultPath: defaultName, title: "保存为" });
   return typeof picked === "string" ? picked : null;
 }
 

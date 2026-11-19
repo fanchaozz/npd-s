@@ -5,11 +5,15 @@
 ## 功能
 
 - **打开方式**：系统文件对话框（`Ctrl+O`）、从资源管理器把文件拖进窗口、或命令行参数 `npd-s.exe <路径>`（启动时打开，可传多个）。
+- **新建文件**：`Ctrl+N` 建空白标签；未保存前没有路径，`Ctrl+S` 弹另存为对话框，写到指定路径后自动转为普通文件标签并记入最近文件。
+- **语言切换**：状态栏右侧下拉框可手动指定语法高亮语言（自动 / 纯文本 / 各内置语言），与文件扩展名无关，便于给 `.txt`、`.conf` 之类套用 Java、JSON 等配色。
+- **草稿恢复**：新建未保存的标签会以 300ms 防抖持续落盘，关闭应用后重开自动恢复（含内容、语言选择、未保存标记）；显式关闭标签或另存成功后草稿即删除。
 - **语法高亮**：tree-sitter 解析，token 以 `Decoration.mark` 叠加到编辑器，配色走 CSS 变量，跟随系统明暗主题。
 - **侧边栏**：近期文件（按最近打开时间倒序）+ 自定义分组；文件可拖入分组，或右键"添加到分组"；分组可折叠、重命名、删除；侧边栏可整体隐藏（`Ctrl+B`）且宽度可拖拽。
 - **标签页**：打开多个文件、切换、关闭（`Ctrl+W`，中键点击亦可），未保存的标签带圆点标记。
 - **编辑与保存**：`Ctrl+S` 保存；保留原文件的编码（UTF-8 / UTF-8 BOM / GB18030）与换行符（LF / CRLF）；磁盘文件被外部修改时顶部出现提示，可重新加载或忽略。
 - **持久化**：近期文件与分组写入系统 AppConfig 目录的 `state.json`（原子写：临时文件 + rename）；JSON 损坏时自动改名为 `state.json.broken` 并以空状态启动。
+- **草稿**：未保存的新建文件写在 AppConfig 目录的 `drafts/` 下，`index.json` 存元信息，每份内容单独一个 `<id>.txt`，避免每次输入都重写整个索引。
 
 ## 快捷键
 
@@ -18,6 +22,8 @@
 | `Ctrl+O` | 打开文件 |
 | `Ctrl+S` | 保存当前标签 |
 | `Ctrl+B` | 显示/隐藏侧边栏 |
+| `Ctrl+N` | 新建文件 |
+| `Ctrl+Shift+S` | 另存为 |
 | `Ctrl+W` | 关闭当前标签 |
 | `Ctrl+F` | 编辑器内查找（CodeMirror 内置） |
 | `Esc` | 关闭右键菜单 |
@@ -45,6 +51,8 @@
 - 文件超过 **256KB** 不做高亮（状态栏提示）；高亮 span 上限 **150,000** 条，超出截断。阈值在 `crates/core/src/highlight.rs` 顶部的常量里。
 - `.conf` / `.cfg` 复用 properties 语法，键与注释准确，但花括号式的配置（如 nginx）里 `{`/`};` 会被并入值，属于近似高亮。
 - 只支持 UTF-8 系与 GB18030 文本；含 NUL 字节的文件按二进制拒绝打开。
+- 手动切换的语法语言只对当前会话有效，重启后文件标签回到按扩展名自动识别。
+- 草稿只覆盖“新建且未保存”的文件；对已存在文件的未保存修改不会跨进程保留。
 - 命令行参数只在**启动时**生效。应用已运行时再次执行 `npd-s <文件>` 会另起一个实例（未接单实例转发）。
 - 侧边栏内部的“拖文件进分组”用指针事件实现，不走 HTML5 拖拽：Windows 上启用系统拖放目标（`dragDropEnabled: true`）会让 WebView 的 HTML5 拖拽失效，两者无法共存，因此内部拖拽换成了自定义实现。
 
@@ -92,6 +100,7 @@ pnpm tauri build
 crates/core/          纯逻辑，无 GUI 依赖，可直接 cargo test
   src/highlight.rs    tree-sitter 注册表 + 语言检测 + JSP/Markdown 特例 + span 归一化
   src/files.rs        读写文件，编码/换行/BOM 处理，冲突检测
+  src/drafts.rs       未保存新文件的草稿索引与内容
   src/store.rs        近期文件 + 分组，JSON 原子写
 src-tauri/            Tauri 外壳：13 个 command，参数按 camelCase 约定
   src/lib.rs          命令定义、启动参数解析、状态注入
@@ -104,7 +113,7 @@ src/                  React 前端
 
 ### IPC 命令
 
-`app_state` `read_file` `save_file` `highlight_text` `mtimes` `record_open` `forget_recent` `create_group` `rename_group` `delete_group` `add_to_group` `remove_from_group` `initial_files`
+`app_state` `read_file` `save_file` `save_file_as` `highlight_text` `languages` `mtimes` `record_open` `forget_recent` `create_group` `rename_group` `delete_group` `add_to_group` `remove_from_group` `initial_files` `filter_files` `draft_list` `draft_save` `draft_delete`
 
 除 `read_file` / `save_file` / `highlight_text` / `mtimes` / `initial_files` 外，其余命令都返回最新的 `AppData`，前端直接以返回值覆盖状态。
 

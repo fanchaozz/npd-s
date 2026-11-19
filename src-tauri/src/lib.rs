@@ -1,11 +1,12 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use npd_core::{files, highlight, Data, Store};
+use npd_core::{drafts, files, highlight, Data, DraftStore, LanguageInfo, Store};
 use tauri::{Manager, State};
 
 struct AppState {
     store: Mutex<Store>,
+    drafts: DraftStore,
 }
 
 struct OpenedFromCli(Vec<String>);
@@ -40,8 +41,39 @@ fn save_file(
 }
 
 #[tauri::command]
-fn highlight_text(path: String, text: String) -> highlight::Highlight {
-    highlight::highlight(&path, &text)
+fn highlight_text(path: String, text: String, language: Option<String>) -> highlight::Highlight {
+    highlight::highlight(&path, &text, language.as_deref())
+}
+
+#[tauri::command]
+fn languages() -> Vec<LanguageInfo> {
+    highlight::languages()
+}
+
+#[tauri::command]
+fn save_file_as(path: String, text: String, encoding: String, eol: String) -> Result<files::SaveResult, String> {
+    files::save(Path::new(&path), &text, 0, &encoding, &eol, true)
+}
+
+#[tauri::command]
+fn draft_list(state: State<'_, AppState>) -> Vec<npd_core::Draft> {
+    state.drafts.list()
+}
+
+#[tauri::command]
+fn draft_save(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    text: String,
+    language: Option<String>,
+) -> Result<(), String> {
+    state.drafts.save(&id, &name, &text, language.as_deref())
+}
+
+#[tauri::command]
+fn draft_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.drafts.delete(&id)
 }
 
 #[tauri::command]
@@ -108,6 +140,7 @@ pub fn run() {
             let config_dir = app.path().app_config_dir()?;
             app.manage(AppState {
                 store: Mutex::new(Store::open(config_dir.join("state.json"))),
+                drafts: DraftStore::new(drafts::default_dir(&config_dir)),
             });
             let args = std::env::args()
                 .skip(1)
@@ -122,6 +155,11 @@ pub fn run() {
             read_file,
             save_file,
             highlight_text,
+            languages,
+            save_file_as,
+            draft_list,
+            draft_save,
+            draft_delete,
             filter_files,
             mtimes,
             record_open,

@@ -784,3 +784,40 @@ kbd {
   font-size: 13px;
   color: var(--text);
 }
+
+.welcome-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ghost.bordered {
+  border: 1px solid var(--border);
+}
+
+.lang-picker {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+}
+
+.lang-picker select {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 4px;
+  outline: none;
+}
+
+.lang-picker select:disabled {
+  opacity: 0.5;
+}
+
+.statusbar .status-note {
+  margin-left: 0;
+}

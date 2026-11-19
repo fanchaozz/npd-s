@@ -7,27 +7,27 @@ interface EditorHostProps {
   tab: Tab;
   active: boolean;
   highlight: Highlight | null;
-  onMount: (path: string, view: EditorView) => void;
-  onDirty: (path: string) => void;
-  onSettledText: (path: string, text: string) => void;
+  onMount: (id: string, view: EditorView) => void;
+  onDirty: (id: string) => void;
+  onSettledText: (id: string, text: string) => void;
 }
 
 export function EditorHost({ tab, active, highlight, onMount, onDirty, onSettledText }: EditorHostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const initialText = useRef(tab.text);
-  const hooks = useRef({ onMount, onDirty, onSettledText, path: tab.path });
-  hooks.current = { onMount, onDirty, onSettledText, path: tab.path };
+  const hooks = useRef({ onMount, onDirty, onSettledText, id: tab.id });
+  hooks.current = { onMount, onDirty, onSettledText, id: tab.id };
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const view = createEditor(host, initialText.current, {
-      onChange: () => hooks.current.onDirty(hooks.current.path),
-      onSettledText: (text) => hooks.current.onSettledText(hooks.current.path, text),
+      onChange: () => hooks.current.onDirty(hooks.current.id),
+      onSettledText: (text) => hooks.current.onSettledText(hooks.current.id, text),
     });
     viewRef.current = view;
-    hooks.current.onMount(hooks.current.path, view);
+    hooks.current.onMount(hooks.current.id, view);
     return () => {
       view.destroy();
       viewRef.current = null;

@@ -2,7 +2,7 @@
  * Browser-only stand-in for the Rust backend, used by `pnpm dev` without Tauri.
  * It is a thin fixture: the real file IO and tree-sitter highlighting live in Rust.
  */
-import type { AppData, FileDoc, Highlight, SaveResult } from "../types";
+import type { AppData, Draft, FileDoc, Highlight, LanguageInfo, SaveResult } from "../types";
 
 const STORAGE_KEY = "npds.mock.state";
 
@@ -220,9 +220,55 @@ export async function mockRemoveFromGroup(id: string, path: string): Promise<App
   return saveState(data);
 }
 
+export async function mockLanguages(): Promise<LanguageInfo[]> {
+  return [
+    { id: "plaintext", name: "纯文本", extensions: [] },
+    { id: "jsp", name: "JSP", extensions: ["jsp"] },
+    { id: "markdown", name: "Markdown", extensions: ["md"] },
+    { id: "json", name: "JSON", extensions: ["json"] },
+    { id: "html", name: "HTML", extensions: ["html"] },
+    { id: "java", name: "Java", extensions: ["java"] },
+    { id: "xml", name: "XML", extensions: ["xml"] },
+    { id: "properties", name: "Properties", extensions: ["properties", "conf"] },
+    { id: "python", name: "Python", extensions: ["py"] },
+    { id: "yaml", name: "YAML", extensions: ["yaml"] },
+  ];
+}
+
+const DRAFTS_KEY = "npds.mock.drafts";
+
+export async function mockDraftList(): Promise<Draft[]> {
+  const raw = localStorage.getItem(DRAFTS_KEY);
+  return raw ? (JSON.parse(raw) as Draft[]) : [];
+}
+
+export async function mockDraftSave(
+  id: string,
+  name: string,
+  text: string,
+  language: string | null,
+): Promise<void> {
+  const drafts = await mockDraftList();
+  const next = drafts.filter((d) => d.id !== id);
+  next.push({ id, name, language, updated_at: Date.now(), text });
+  localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
+}
+
+export async function mockDraftDelete(id: string): Promise<void> {
+  const drafts = await mockDraftList();
+  localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts.filter((d) => d.id !== id)));
+}
+
 /** Rough approximation so the decoration pipeline can be exercised in a browser. */
-export async function mockHighlight(path: string, text: string): Promise<Highlight> {
-  const ext = path.split(".").pop() ?? "";
+export async function mockHighlight(
+  path: string,
+  text: string,
+  language: string | null = null,
+): Promise<Highlight> {
+  if (language === "plaintext") {
+    return { spans: [], captures: [], language: "plaintext", skipped: null };
+  }
+  const ext = language && language !== "auto" ? language : (path.split(".").pop() ?? "");
   const captures: string[] = [];
   const spans: number[] = [];
 
