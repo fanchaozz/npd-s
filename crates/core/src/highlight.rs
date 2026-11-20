@@ -62,6 +62,13 @@ fn builtin() -> Vec<LangSpec> {
         spec("python", "Python", &["py", "pyw"], tree_sitter_python::LANGUAGE.into(), tree_sitter_python::HIGHLIGHTS_QUERY),
         spec("yaml", "YAML", &["yaml", "yml"], tree_sitter_yaml::LANGUAGE.into(), tree_sitter_yaml::HIGHLIGHTS_QUERY),
         spec(
+            "sql",
+            "SQL",
+            &["sql", "ddl", "dml"],
+            tree_sitter_sequel::LANGUAGE.into(),
+            tree_sitter_sequel::HIGHLIGHTS_QUERY,
+        ),
+        spec(
             "properties",
             "Properties",
             &["properties", "conf", "cfg", "ini", "env"],
@@ -107,6 +114,9 @@ fn sniff(text: &str) -> Option<&'static str> {
     if lower.starts_with("def ") || lower.starts_with("async def ") || lower.starts_with("from ") {
         return Some("python");
     }
+    if looks_like_sql(&lower) {
+        return Some("sql");
+    }
     if lower.starts_with("# ") || lower.starts_with("## ") {
         return Some("markdown");
     }
@@ -117,6 +127,33 @@ fn sniff(text: &str) -> Option<&'static str> {
         return Some("properties");
     }
     None
+}
+
+const SQL_STARTERS: [&str; 14] = [
+    "select ", "select
+", "insert into ", "update ", "delete from ", "create table ",
+    "create or replace ", "create view ", "create index ", "alter table ", "drop table ",
+    "with ", "begin
+", "set nocount ",
+];
+
+/// Punctuation that prose practically never contains, so an English sentence
+/// opening with "Select ..." is not mistaken for a query.
+const SQL_SIGNALS: [&str; 12] = [
+    ";", "(", ")", "=", ">", "<", "*", "`", " where ", " order by ", " group by ", " values ",
+];
+
+fn looks_like_sql(lower: &str) -> bool {
+    let first = lower
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("--") && !line.starts_with('#'));
+
+    let Some(line) = first else {
+        return false;
+    };
+    SQL_STARTERS.iter().any(|starter| line.starts_with(starter))
+        && SQL_SIGNALS.iter().any(|signal| lower.contains(signal))
 }
 
 /// True when the XML grammar parses the text without error or missing nodes.

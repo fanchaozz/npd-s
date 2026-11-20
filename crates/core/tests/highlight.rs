@@ -199,3 +199,27 @@ fn language_picker_lists_specials_and_builtins() {
         assert!(ids.iter().any(|id| id == expected), "missing {expected}: {ids:?}");
     }
 }
+
+#[test]
+fn sql_is_detected_by_extension_and_by_content() {
+    assert_eq!(highlight::resolve_id("query.sql", None, ""), "sql");
+
+    let sql = "SELECT u.id, u.name FROM t_user u WHERE u.age > 18 ORDER BY u.id DESC;";
+    assert_eq!(highlight::resolve_id("untitled", None, sql), "sql");
+    let result = highlight::highlight("untitled", sql, None);
+    assert_eq!(result.language, "sql");
+    assert!(!result.spans.is_empty());
+
+    let prose = "Select the file you want from the list";
+    assert_ne!(highlight::resolve_id("untitled", None, prose), "sql");
+}
+
+#[test]
+fn sql_tokens_get_expected_captures() {
+    let sql = "-- note\nCREATE TABLE t (\n  id bigint NOT NULL,\n  name varchar(20) DEFAULT 'x'\n);\n";
+    let result = highlight::highlight("schema.sql", sql, None);
+    let captures: Vec<&str> = result.captures.iter().map(String::as_str).collect();
+    assert!(captures.iter().any(|c| c.starts_with("keyword")), "{captures:?}");
+    assert!(captures.iter().any(|c| c.starts_with("string")), "{captures:?}");
+    assert!(captures.iter().any(|c| c.starts_with("comment")), "{captures:?}");
+}

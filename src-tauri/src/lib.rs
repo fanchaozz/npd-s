@@ -151,6 +151,18 @@ fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<String> {
     files.0.clone()
 }
 
+/// Relative CLI arguments would otherwise land in recents verbatim and split the
+/// sidebar tree into a relative root next to the absolute one.
+fn absolute(path: &str) -> String {
+    let candidate = Path::new(path);
+    if candidate.is_absolute() {
+        return path.to_string();
+    }
+    std::env::current_dir()
+        .map(|cwd| cwd.join(candidate).to_string_lossy().to_string())
+        .unwrap_or_else(|_| path.to_string())
+}
+
 fn files_from_args<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -160,6 +172,7 @@ where
         .map(|a| a.as_ref().to_string())
         .filter(|a| !a.starts_with('-'))
         .filter(|a| Path::new(a).is_file())
+        .map(|a| absolute(&a))
         .collect()
 }
 
@@ -216,4 +229,21 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to run npd-s");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_cli_paths_become_absolute() {
+        let name = "npd_cli_probe.txt";
+        std::fs::write(name, b"x").unwrap();
+        let files = files_from_args(vec![name, "--ignored", "missing.txt"]);
+        std::fs::remove_file(name).ok();
+
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(Path::new(&files[0]).is_absolute(), "{}", files[0]);
+        assert!(files[0].ends_with(name));
+    }
 }

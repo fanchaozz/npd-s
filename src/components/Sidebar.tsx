@@ -88,7 +88,7 @@ function buildTree(paths: string[]): DirNode {
     if (dir.length > offset) {
       for (const match of dir.slice(offset).matchAll(/[^\\/]+/g)) {
         const full = dir.slice(0, offset + match.index + match[0].length);
-        let child = node.dirs.find((entry) => entry.path === full);
+        let child = node.dirs.find((entry) => entry.path.toLowerCase() === full.toLowerCase());
         if (!child) {
           child = { name: match[0], path: full, dirs: [], files: [] };
           node.dirs.push(child);
@@ -103,8 +103,48 @@ function buildTree(paths: string[]): DirNode {
   return root;
 }
 
+/** Long absolute paths may wrap, but only at a separator (never inside a segment). */
+function withBreaks(text: string): React.ReactNode[] {
+  const parts = text.split(/(?<=[\\/])/);
+  return parts.flatMap((part, index) => {
+    // A hyphen is a legal break opportunity, which would cut names like "npd-s".
+    const held = part.replaceAll("-", "-\u2060");
+    return index < parts.length - 1 ? [held, <wbr key={index} />] : [held];
+  });
+}
+
 function countFiles(node: DirNode): number {
   return node.files.length + node.dirs.reduce((sum, child) => sum + countFiles(child), 0);
+}
+
+function TreeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path
+        d="M3 2.5v8.5a1 1 0 0 0 1 1h2.5M3 6.5h3.5M9.5 4.5h3.5M9.5 12h3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+      <circle cx="8.5" cy="4.5" r="1.2" fill="currentColor" />
+      <circle cx="8.5" cy="12" r="1.2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path
+        d="M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -187,18 +227,19 @@ export function Sidebar(props: SidebarProps) {
     depth: number,
     label?: string,
   ): React.ReactNode => {
-    const open = !(collapsedDirs[node.path] ?? false);
+    const key = `${groupId ?? "recent"}::${node.path}`;
+    const open = !(collapsedDirs[key] ?? false);
     return (
-      <li key={`dir-${groupId ?? "recent"}-${node.path}`}>
+      <li key={`dir-${key}`}>
         <button
           type="button"
-          className="dir-row"
+          className={`dir-row${label ? " root" : ""}${node.name.includes("/") ? " merged" : ""}`}
           style={{ paddingLeft: 8 + depth * 12 }}
           title={node.path}
-          onClick={() => setCollapsedDirs((current) => ({ ...current, [node.path]: open }))}
+          onClick={() => setCollapsedDirs((current) => ({ ...current, [key]: open }))}
         >
           <span className={`chevron${open ? "" : " collapsed"}`}>▾</span>
-          <span className="dir-name">{label ?? node.name}</span>
+          <span className="dir-name">{withBreaks(label ?? node.name)}</span>
           <span className="count">{countFiles(node)}</span>
         </button>
         {open && (
@@ -215,7 +256,7 @@ export function Sidebar(props: SidebarProps) {
     if (mode === "flat") {
       return <ul className="file-list">{paths.map((path) => fileRow(path, groupId, 0))}</ul>;
     }
-    const tree = buildTree(paths);
+    const tree = compress(buildTree(paths));
     if (!tree.path) {
       return (
         <ul className="file-list tree">
@@ -226,7 +267,7 @@ export function Sidebar(props: SidebarProps) {
     }
     return (
       <ul className="file-list tree">
-        {dirRow(tree, groupId, 0, baseName(tree.path) || tree.path)}
+        {dirRow(tree, groupId, 0, tree.path)}
       </ul>
     );
   };
@@ -237,24 +278,15 @@ export function Sidebar(props: SidebarProps) {
         <button type="button" className="primary" onClick={props.onPickFile}>
           打开文件
         </button>
-        <div className="view-toggle" role="group" aria-label="文件显示方式">
-          <button
-            type="button"
-            className={mode === "flat" ? "on" : undefined}
-            title="平铺显示"
-            onClick={() => setMode("flat")}
-          >
-            平铺
-          </button>
-          <button
-            type="button"
-            className={mode === "tree" ? "on" : undefined}
-            title="按目录树显示"
-            onClick={() => setMode("tree")}
-          >
-            树级
-          </button>
-        </div>
+        <button
+          type="button"
+          className="icon-button view-switch"
+          title={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
+          aria-label={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
+          onClick={() => setMode(mode === "flat" ? "tree" : "flat")}
+        >
+          {mode === "flat" ? <TreeIcon /> : <ListIcon />}
+        </button>
       </div>
 
       <div className="sidebar-scroll">
