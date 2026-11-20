@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use npd_core::{drafts, files, format, highlight, Data, DraftStore, LanguageInfo, Store};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 struct AppState {
     store: Mutex<Store>,
@@ -85,6 +85,17 @@ fn draft_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn abs_path(path: String) -> String {
+    let candidate = Path::new(&path);
+    let resolved = std::fs::canonicalize(candidate)
+        .or_else(|_| std::env::current_dir().map(|cwd| cwd.join(candidate)))
+        .unwrap_or_else(|_| candidate.to_path_buf());
+    let text = resolved.to_string_lossy().to_string();
+    // Explorer and shells do not accept the Windows verbatim `\\?\` prefix.
+    text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text)
+}
+
+#[tauri::command]
 fn filter_files(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
@@ -140,21 +151,43 @@ fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<String> {
     files.0.clone()
 }
 
+fn files_from_args<I, S>(args: I) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .map(|a| a.as_ref().to_string())
+        .filter(|a| !a.starts_with('-'))
+        .filter(|a| Path::new(a).is_file())
+        .collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must come first so a second launch hands its arguments to this instance.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            // argv[0] is the executable itself, which is not a file to open.
+            let paths = files_from_args(argv.into_iter().skip(1));
+            if !paths.is_empty() {
+                let _ = app.emit("open_files", paths);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             app.manage(AppState {
                 store: Mutex::new(Store::open(config_dir.join("state.json"))),
                 drafts: DraftStore::new(drafts::default_dir(&config_dir)),
             });
-            let args = std::env::args()
-                .skip(1)
-                .filter(|a| !a.starts_with('-'))
-                .filter(|a| Path::new(a).is_file())
-                .collect();
+            let args = files_from_args(std::env::args().skip(1));
             app.manage(OpenedFromCli(args));
             Ok(())
         })
@@ -169,6 +202,7 @@ pub fn run() {
             draft_list,
             draft_save,
             draft_delete,
+            abs_path,
             filter_files,
             mtimes,
             record_open,

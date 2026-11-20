@@ -5,6 +5,7 @@ import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
+import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import type { AppData, Highlight, LanguageInfo, Tab } from "./types";
 
@@ -71,6 +72,7 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() => readNumber(WIDTH_KEY, 248));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   const [createRequest, setCreateRequest] = useState<{ token: number; path?: string }>({ token: 0 });
   const [osDrop, setOsDrop] = useState(false);
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
@@ -492,6 +494,22 @@ export default function App() {
     setMenu({ x: event.clientX, y: event.clientY, items });
   }, []);
 
+  // Copies the resolved path so it can be pasted into Explorer or a shell.
+  const copyPath = useCallback(async (path: string) => {
+    try {
+      const absolute = await ipc.absPath(path);
+      setFlash((await copyText(absolute)) ? `已复制 ${absolute}` : "复制失败");
+    } catch (error) {
+      setFlash(`复制失败：${String(error)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
+
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
 
   useEffect(() => {
@@ -558,6 +576,27 @@ export default function App() {
         else unlisten = fn;
       })
       .catch((error) => setNotice(`系统拖放不可用：${String(error)}`));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [openPath]);
+
+  useEffect(() => {
+    if (!ipc.isDesktop) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<string[]>("open_files", (event) => {
+          for (const path of event.payload) void openPath(path);
+        }),
+      )
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
     return () => {
       disposed = true;
       unlisten?.();
@@ -708,6 +747,7 @@ export default function App() {
                 onAddToGroup={(id, path) => applyData(ipc.addToGroup(id, path))}
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
+                onCopyPath={(path) => void copyPath(path)}
                 onRequestCreateGroup={(path) => {
                   pendingGroupPath.current = path;
                   setCreateRequest((request) => ({ token: request.token + 1, path }));
@@ -862,6 +902,12 @@ export default function App() {
       {osDrop && (
         <div className="drop-overlay">
           <div className="drop-overlay-inner">松开以打开文件</div>
+        </div>
+      )}
+
+      {flash && (
+        <div className="toast" onClick={() => setFlash(null)} role="status">
+          {flash}
         </div>
       )}
 

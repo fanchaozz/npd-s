@@ -16,7 +16,19 @@ interface SidebarProps {
   onRemoveFromGroup: (id: string, path: string) => void;
   onForgetRecent: (path: string) => void;
   onRequestCreateGroup: (path?: string) => void;
+  onCopyPath: (path: string) => void;
   createRequest: { token: number; path?: string };
+}
+
+type ViewMode = "flat" | "tree";
+
+const VIEW_KEY = "npd.sidebar.view";
+
+interface DirNode {
+  name: string;
+  path: string;
+  dirs: DirNode[];
+  files: string[];
 }
 
 function baseName(path: string): string {
@@ -29,9 +41,77 @@ function dirName(path: string): string {
   return index > 0 ? path.slice(0, index) : "";
 }
 
+function commonDir(paths: string[]): string {
+  const dirs = paths.map(dirName).filter(Boolean);
+  if (dirs.length === 0) return "";
+  const first = dirs[0];
+  if (dirs.every((dir) => dir.toLowerCase() === first.toLowerCase())) {
+    return first;
+  }
+  let prefix = dirs[0];
+  for (const dir of dirs.slice(1)) {
+    let index = 0;
+    while (index < prefix.length && index < dir.length && prefix[index].toLowerCase() === dir[index].toLowerCase()) {
+      index += 1;
+    }
+    prefix = prefix.slice(0, index);
+  }
+  const cut = Math.max(prefix.lastIndexOf("\\"), prefix.lastIndexOf("/"));
+  return cut > 0 ? prefix.slice(0, cut) : "";
+}
+
+/** Merges each folder that holds a single subfolder and no files into one row. */
+function compress(node: DirNode): DirNode {
+  let current = node;
+  current.dirs = current.dirs.map(compress);
+  while (current.dirs.length === 1 && current.files.length === 0) {
+    const only = current.dirs[0];
+    current = {
+      name: `${current.name}/${only.name}`,
+      path: only.path,
+      dirs: only.dirs,
+      files: only.files,
+    };
+  }
+  return current;
+}
+
+/** Folds paths into a tree rooted at their deepest shared folder. */
+function buildTree(paths: string[]): DirNode {
+  const rootDir = commonDir(paths);
+  const root: DirNode = { name: rootDir, path: rootDir, dirs: [], files: [] };
+  const offset = rootDir ? rootDir.length + 1 : 0;
+
+  for (const path of paths) {
+    const dir = dirName(path);
+    let node = root;
+    if (dir.length > offset) {
+      for (const match of dir.slice(offset).matchAll(/[^\\/]+/g)) {
+        const full = dir.slice(0, offset + match.index + match[0].length);
+        let child = node.dirs.find((entry) => entry.path === full);
+        if (!child) {
+          child = { name: match[0], path: full, dirs: [], files: [] };
+          node.dirs.push(child);
+        }
+        node = child;
+      }
+    }
+    node.files.push(path);
+  }
+
+  root.dirs = root.dirs.map(compress);
+  return root;
+}
+
+function countFiles(node: DirNode): number {
+  return node.files.length + node.dirs.reduce((sum, child) => sum + countFiles(child), 0);
+}
+
 export function Sidebar(props: SidebarProps) {
   const { data, activePath } = props;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
+  const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "tree" ? "tree" : "flat"));
   const [creating, setCreating] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -44,6 +124,10 @@ export function Sidebar(props: SidebarProps) {
     setDraftPath(props.createRequest.path);
     setCreating(true);
   }, [props.createRequest.token, props.createRequest.path]);
+
+  useEffect(() => {
+    localStorage.setItem(VIEW_KEY, mode);
+  }, [mode]);
 
   const groupMenu = (groupId: string): MenuItem[] => [
     {
@@ -59,6 +143,7 @@ export function Sidebar(props: SidebarProps) {
 
   const fileMenu = (path: string, groupId?: string): MenuItem[] => [
     { label: "打开", onClick: () => props.onOpen(path) },
+    { label: "复制完整路径", onClick: () => props.onCopyPath(path) },
     {
       label: "添加到分组",
       children: [
@@ -76,11 +161,12 @@ export function Sidebar(props: SidebarProps) {
       : [{ label: "从近期文件移除", onClick: () => props.onForgetRecent(path) }]),
   ];
 
-  const fileRow = (path: string, groupId?: string) => (
+  const fileRow = (path: string, groupId: string | undefined, depth: number) => (
     <li key={`${groupId ?? "recent"}-${path}`}>
       <button
         type="button"
-        className={`file-row${activePath === path ? " active" : ""}`}
+        className={`file-row${activePath === path ? " active" : ""}${depth > 0 ? " nested" : ""}`}
+        style={depth > 0 ? { paddingLeft: 8 + depth * 12 } : undefined}
         title={path}
         onPointerDown={(event) => fileDrag.startDrag(event, path)}
         onClick={() => {
@@ -95,12 +181,80 @@ export function Sidebar(props: SidebarProps) {
     </li>
   );
 
+  const dirRow = (
+    node: DirNode,
+    groupId: string | undefined,
+    depth: number,
+    label?: string,
+  ): React.ReactNode => {
+    const open = !(collapsedDirs[node.path] ?? false);
+    return (
+      <li key={`dir-${groupId ?? "recent"}-${node.path}`}>
+        <button
+          type="button"
+          className="dir-row"
+          style={{ paddingLeft: 8 + depth * 12 }}
+          title={node.path}
+          onClick={() => setCollapsedDirs((current) => ({ ...current, [node.path]: open }))}
+        >
+          <span className={`chevron${open ? "" : " collapsed"}`}>▾</span>
+          <span className="dir-name">{label ?? node.name}</span>
+          <span className="count">{countFiles(node)}</span>
+        </button>
+        {open && (
+          <ul className="file-list">
+            {node.dirs.map((child) => dirRow(child, groupId, depth + 1))}
+            {node.files.map((path) => fileRow(path, groupId, depth + 1))}
+          </ul>
+        )}
+      </li>
+    );
+  };
+
+  const fileList = (paths: string[], groupId?: string) => {
+    if (mode === "flat") {
+      return <ul className="file-list">{paths.map((path) => fileRow(path, groupId, 0))}</ul>;
+    }
+    const tree = buildTree(paths);
+    if (!tree.path) {
+      return (
+        <ul className="file-list tree">
+          {tree.dirs.map((node) => dirRow(node, groupId, 0))}
+          {tree.files.map((path) => fileRow(path, groupId, 0))}
+        </ul>
+      );
+    }
+    return (
+      <ul className="file-list tree">
+        {dirRow(tree, groupId, 0, baseName(tree.path) || tree.path)}
+      </ul>
+    );
+  };
+
   return (
     <div className="sidebar">
       <div className="sidebar-head">
         <button type="button" className="primary" onClick={props.onPickFile}>
           打开文件
         </button>
+        <div className="view-toggle" role="group" aria-label="文件显示方式">
+          <button
+            type="button"
+            className={mode === "flat" ? "on" : undefined}
+            title="平铺显示"
+            onClick={() => setMode("flat")}
+          >
+            平铺
+          </button>
+          <button
+            type="button"
+            className={mode === "tree" ? "on" : undefined}
+            title="按目录树显示"
+            onClick={() => setMode("tree")}
+          >
+            树级
+          </button>
+        </div>
       </div>
 
       <div className="sidebar-scroll">
@@ -112,7 +266,7 @@ export function Sidebar(props: SidebarProps) {
           {data.recents.length === 0 ? (
             <p className="empty-hint">打开过的文件会出现在这里</p>
           ) : (
-            <ul className="file-list">{data.recents.map((entry) => fileRow(entry.path))}</ul>
+            fileList(data.recents.map((entry) => entry.path))
           )}
         </section>
 
@@ -162,15 +316,14 @@ export function Sidebar(props: SidebarProps) {
                   )}
                   <span className="count">{group.items.length}</span>
                 </header>
-                {!isCollapsed && (
-                  <ul className="file-list">
-                    {group.items.length === 0 ? (
+                {!isCollapsed &&
+                  (group.items.length === 0 ? (
+                    <ul className="file-list">
                       <li className="empty-hint">把文件拖到这里</li>
-                    ) : (
-                      group.items.map((path) => fileRow(path, group.id))
-                    )}
-                  </ul>
-                )}
+                    </ul>
+                  ) : (
+                    fileList(group.items, group.id)
+                  ))}
               </div>
             );
           })}

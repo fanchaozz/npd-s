@@ -89,6 +89,11 @@ export async function draftDelete(id: string): Promise<void> {
   await call<void>("draft_delete", { id });
 }
 
+/** Resolves symlinks and relative segments so the result can be pasted into Explorer. */
+export async function absPath(path: string): Promise<string> {
+  return internals ? call<string>("abs_path", { path }) : path;
+}
+
 /** Drops directories and missing paths, so only openable files reach the tabs. */
 export async function filterFiles(paths: string[]): Promise<string[]> {
   return internals ? call<string[]>("filter_files", { paths }) : paths;

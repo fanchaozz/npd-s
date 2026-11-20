@@ -5,6 +5,7 @@
 ## 功能
 
 - **打开方式**：系统文件对话框（`Ctrl+O`）、从资源管理器把文件拖进窗口、或命令行参数 `npd-s.exe <路径>`（启动时打开，可传多个）。
+- **单实例**：应用已运行时再执行 `npd-s <文件>` 不会另起窗口，文件转发给已运行的实例并在其中打开，同时把窗口从最小化恢复到前台。
 - **新建文件**：`Ctrl+N` 建空白标签；未保存前没有路径，`Ctrl+S` 弹另存为对话框，写到指定路径后自动转为普通文件标签并记入最近文件。
 - **语言切换**：状态栏右侧下拉框可手动指定语法高亮语言（自动 / 纯文本 / 各内置语言），与文件扩展名无关，便于给 `.txt`、`.conf` 之类套用 Java、JSON 等配色。
 - **自动识别**：选“自动”时先按扩展名判断；扩展名不认识（未命名标签、`.txt` 等）则按内容嗅探，识别 JSON / XML / HTML / JSP / Java / Python / Markdown / properties。以 `<` 开头的文本会用 XML 语法试解析，无错误即当作 XML，所以 `<ttroot>…</ttroot>` 这类无声明片段也能识别。
@@ -16,6 +17,8 @@
 - **草稿恢复**：新建未保存的标签会以 300ms 防抖持续落盘，关闭应用后重开自动恢复（含内容、语言选择、未保存标记）；显式关闭标签或另存成功后草稿即删除。
 - **语法高亮**：tree-sitter 解析，token 以 `Decoration.mark` 叠加到编辑器，配色走 CSS 变量，跟随系统明暗主题。
 - **侧边栏**：近期文件（按最近打开时间倒序）+ 自定义分组；文件可拖入分组，或右键"添加到分组"；分组可折叠、重命名、删除；侧边栏可整体隐藏（`Ctrl+B`）且宽度可拖拽。
+- **侧边栏视图**：顶部“平铺 / 树级”切换。平铺是每个文件一行；树级按目录折叠，公共目录作为根（单链目录合并成一行，如 `proj/src`），文件夹显示内含文件数。近期文件与各分组各自成树，切换结果记在本地。
+- **复制路径**：侧边栏文件右键“复制完整路径”，得到解析后的绝对路径（去掉 Windows `\?\` 前缀，可直接粘进资源管理器或命令行）。
 - **标签页**：打开多个文件、切换、关闭（`Ctrl+W`，中键点击亦可），未保存的标签带圆点标记。
 - **编辑与保存**：`Ctrl+S` 保存；保留原文件的编码（UTF-8 / UTF-8 BOM / GB18030）与换行符（LF / CRLF）；磁盘文件被外部修改时顶部出现提示，可重新加载或忽略。
 - **持久化**：近期文件与分组写入系统 AppConfig 目录的 `state.json`（原子写：临时文件 + rename）；JSON 损坏时自动改名为 `state.json.broken` 并以空状态启动。
@@ -71,7 +74,7 @@
 - 手动切换的语法语言只对当前会话有效，重启后文件标签回到按扩展名自动识别。
 - 格式化只覆盖 JSON / XML / HTML；Java、JSP 等暂无格式化实现，菜单项会置灰。
 - 草稿只覆盖“新建且未保存”的文件；对已存在文件的未保存修改不会跨进程保留。
-- 命令行参数只在**启动时**生效。应用已运行时再次执行 `npd-s <文件>` 会另起一个实例（未接单实例转发）。
+- 单实例转发只在同一用户会话内有效；第二个进程只做转发，不读文件，因此不会因为首个实例已打开同名文件而重复打开标签。
 - 侧边栏内部的“拖文件进分组”用指针事件实现，不走 HTML5 拖拽：Windows 上启用系统拖放目标（`dragDropEnabled: true`）会让 WebView 的 HTML5 拖拽失效，两者无法共存，因此内部拖拽换成了自定义实现。
 
 ## 开发
@@ -132,9 +135,9 @@ src/                  React 前端
 
 ### IPC 命令
 
-`app_state` `read_file` `save_file` `save_file_as` `highlight_text` `languages` `mtimes` `record_open` `forget_recent` `create_group` `rename_group` `delete_group` `add_to_group` `remove_from_group` `initial_files` `filter_files` `draft_list` `draft_save` `draft_delete`
+`app_state` `read_file` `save_file` `save_file_as` `highlight_text` `languages` `mtimes` `record_open` `forget_recent` `create_group` `rename_group` `delete_group` `add_to_group` `remove_from_group` `initial_files` `filter_files` `abs_path` `draft_list` `draft_save` `draft_delete`
 
-除 `read_file` / `save_file` / `highlight_text` / `mtimes` / `initial_files` 外，其余命令都返回最新的 `AppData`，前端直接以返回值覆盖状态。
+除 `read_file` / `save_file` / `highlight_text` / `mtimes` / `initial_files` / `abs_path` 外，其余命令都返回最新的 `AppData`，前端直接以返回值覆盖状态。
 
 `highlight_text` 返回扁平三元组 `spans: [start, end, captureId, ...]` + `captures: string[]`。
 偏移量是 **UTF-16 码元**（tree-sitter 的字节偏移在返回前已转换），可直接当作编辑器文本位置使用。capture 名沿用 tree-sitter 约定（`string.special.key`），前端把点号层级翻译成 CSS 类：`ts-string ts-string-special ts-string-special-key`。
