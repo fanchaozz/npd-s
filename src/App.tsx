@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
+import { IconSave, IconSidebar } from "./components/Icons";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { copyText } from "./lib/clipboard";
@@ -700,34 +701,43 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="toolbar">
-        <button
-          type="button"
-          className="icon-button"
-          title="显示/隐藏侧边栏 (Ctrl+B)"
-          onClick={() => setSidebarOpen((open) => !open)}
-        >
-          ☰
-        </button>
-        <button type="button" className="ghost" onClick={newFile} title="新建文件 (Ctrl+N)">
-          新建
-        </button>
-        <button type="button" className="ghost" onClick={() => void pickAndOpen()}>
-          打开文件
-        </button>
-        <div className="toolbar-title">
-          {activeTab ? activeTab.name : "npd-s"}
-          {activeTab?.dirty && <span className="dirty-dot" />}
+      {/* 现代一体化顶栏：整合应用标识、侧栏开关、多标签页与快速操作 */}
+      <header className="header-bar">
+        <div className="header-left">
+          <button
+            type="button"
+            className={`icon-button nav-toggle${sidebarOpen ? " active" : ""}`}
+            title="显示/隐藏侧边栏 (Ctrl+B)"
+            aria-label="显示/隐藏侧边栏"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <IconSidebar size={16} />
+          </button>
+          <span className="app-brand" title="npd-s 文档工作台">npd-s</span>
         </div>
-        <button
-          type="button"
-          className="ghost"
-          disabled={!activeTab || activeTab.status !== "ready"}
-          title={activeTab?.kind === "untitled" ? "保存到指定路径 (Ctrl+S)" : "保存 (Ctrl+S)"}
-          onClick={() => activeId && void saveTab(activeId)}
-        >
-          {activeTab?.kind === "untitled" ? "另存为" : "保存"}
-        </button>
+
+        <div className="header-tabs">
+          <TabBar
+            tabs={tabs}
+            activeId={activeId}
+            onActivate={setActiveId}
+            onClose={(id) => void closeTab(id)}
+            onNew={newFile}
+          />
+        </div>
+
+        <div className="header-right">
+          <button
+            type="button"
+            className={`action-btn save-btn${activeTab?.dirty ? " dirty" : ""}`}
+            disabled={!activeTab || activeTab.status !== "ready"}
+            title={activeTab?.kind === "untitled" ? "保存到指定路径 (Ctrl+S)" : "保存文件 (Ctrl+S)"}
+            onClick={() => activeId && void saveTab(activeId)}
+          >
+            <IconSave size={14} />
+            <span>{activeTab?.kind === "untitled" ? "另存为" : "保存"}</span>
+          </button>
+        </div>
       </header>
 
       <div className="body">
@@ -739,6 +749,7 @@ export default function App() {
                 activePath={activeTab?.path ?? null}
                 onOpen={(path) => void openPath(path)}
                 onPickFile={() => void pickAndOpen()}
+                onNewFile={newFile}
                 onMenu={openMenu}
                 createRequest={createRequest}
                 onCreateGroup={(name, path) => applyData(ipc.createGroup(name, path))}
@@ -759,13 +770,6 @@ export default function App() {
         )}
 
         <main className="workspace">
-          <TabBar
-            tabs={tabs}
-            activeId={activeId}
-            onActivate={setActiveId}
-            onClose={(id) => void closeTab(id)}
-          />
-
           <div
             className="editor-area"
             onContextMenu={(event) => {
@@ -865,32 +869,44 @@ export default function App() {
           </div>
 
           <footer className="statusbar">
-            <span className="status-path" title={activeTab?.path ?? activeTab?.name ?? ""}>
-              {activeTab?.path ?? (activeTab ? "未保存的新文件" : "")}
-            </span>
-            <span>{activeTab?.docType === "board" ? "excalidraw" : (activeTab?.highlight?.language ?? "")}</span>
-            <span>{activeTab ? `${activeTab.encoding} · ${activeTab.eol}` : ""}</span>
-            <span className="status-note">{activeTab?.highlightNote ?? ""}</span>
-            {activeTab?.docType !== "board" && (
-              <label className="lang-picker">
-                语法
-                <select
-                  value={activeTab?.language ?? "auto"}
-                  disabled={!activeTab}
-                  onChange={(event) =>
-                    activeTab &&
-                    changeLanguage(activeTab.id, event.target.value === "auto" ? null : event.target.value)
-                  }
-                >
-                  <option value="auto">自动</option>
-                  {languages.map((language) => (
-                    <option key={language.id} value={language.id}>
-                      {language.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <div className="status-left">
+              <span className="status-badge status-path" title={activeTab?.path ?? activeTab?.name ?? ""}>
+                {activeTab?.path ?? (activeTab ? "未保存的新文件" : "无打开文件")}
+              </span>
+            </div>
+            <div className="status-right">
+              {activeTab && (
+                <>
+                  <span className="status-badge status-lang">
+                    {activeTab?.docType === "board" ? "Excalidraw" : (activeTab?.highlight?.language ?? "纯文本")}
+                  </span>
+                  <span className="status-badge status-encoding">
+                    {`${activeTab.encoding} · ${activeTab.eol.toUpperCase()}`}
+                  </span>
+                </>
+              )}
+              {activeTab?.highlightNote && (
+                <span className="status-badge status-note">{activeTab.highlightNote}</span>
+              )}
+              {activeTab && activeTab.docType !== "board" && (
+                <label className="status-lang-picker">
+                  <span>语法:</span>
+                  <select
+                    value={activeTab?.language ?? "auto"}
+                    onChange={(event) =>
+                      changeLanguage(activeTab.id, event.target.value === "auto" ? null : event.target.value)
+                    }
+                  >
+                    <option value="auto">自动识别</option>
+                    {languages.map((language) => (
+                      <option key={language.id} value={language.id}>
+                        {language.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
           </footer>
         </main>
       </div>

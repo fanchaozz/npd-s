@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
 import type { MenuItem } from "./ContextMenu";
+import {
+  FileIcon,
+  IconChevron,
+  IconFolder,
+  IconFolderOpen,
+  IconFolderOpenAction,
+  IconList,
+  IconPlus,
+  IconTree,
+} from "./Icons";
 import { useFileDrag } from "../lib/useFileDrag";
 import type { AppData } from "../types";
 
@@ -8,6 +18,7 @@ interface SidebarProps {
   activePath: string | null;
   onOpen: (path: string) => void;
   onPickFile: () => void;
+  onNewFile?: () => void;
   onMenu: (event: React.MouseEvent, items: MenuItem[]) => void;
   onCreateGroup: (name: string, path?: string) => void;
   onRenameGroup: (id: string, name: string) => void;
@@ -103,48 +114,17 @@ function buildTree(paths: string[]): DirNode {
   return root;
 }
 
-/** Long absolute paths may wrap, but only at a separator (never inside a segment). */
-function withBreaks(text: string): React.ReactNode[] {
-  const parts = text.split(/(?<=[\\/])/);
-  return parts.flatMap((part, index) => {
-    // A hyphen is a legal break opportunity, which would cut names like "npd-s".
-    const held = part.replaceAll("-", "-\u2060");
-    return index < parts.length - 1 ? [held, <wbr key={index} />] : [held];
-  });
+/** 智能精炼深层长路径展示，避免生硬折行，保留末端 2 级 */
+function compactPath(path: string): string {
+  const isWindows = path.includes("\\");
+  const sep = isWindows ? "\\" : "/";
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 2) return path;
+  return `…${sep}${parts.slice(-2).join(sep)}`;
 }
 
 function countFiles(node: DirNode): number {
   return node.files.length + node.dirs.reduce((sum, child) => sum + countFiles(child), 0);
-}
-
-function TreeIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M3 2.5v8.5a1 1 0 0 0 1 1h2.5M3 6.5h3.5M9.5 4.5h3.5M9.5 12h3.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-      />
-      <circle cx="8.5" cy="4.5" r="1.2" fill="currentColor" />
-      <circle cx="8.5" cy="12" r="1.2" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ListIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path
-        d="M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
 }
 
 export function Sidebar(props: SidebarProps) {
@@ -201,25 +181,37 @@ export function Sidebar(props: SidebarProps) {
       : [{ label: "从近期文件移除", onClick: () => props.onForgetRecent(path) }]),
   ];
 
-  const fileRow = (path: string, groupId: string | undefined, depth: number) => (
-    <li key={`${groupId ?? "recent"}-${path}`}>
-      <button
-        type="button"
-        className={`file-row${activePath === path ? " active" : ""}${depth > 0 ? " nested" : ""}`}
-        style={depth > 0 ? { paddingLeft: 8 + depth * 12 } : undefined}
-        title={path}
-        onPointerDown={(event) => fileDrag.startDrag(event, path)}
-        onClick={() => {
-          if (fileDrag.consumedClick()) return;
-          props.onOpen(path);
-        }}
-        onContextMenu={(event) => props.onMenu(event, fileMenu(path, groupId))}
-      >
-        <span className="file-name">{baseName(path)}</span>
-        <span className="file-dir">{dirName(path)}</span>
-      </button>
-    </li>
-  );
+  const fileRow = (path: string, groupId: string | undefined, depth: number) => {
+    const isActive = activePath === path;
+    return (
+      <li key={`${groupId ?? "recent"}-${path}`}>
+        <button
+          type="button"
+          className={`file-row${isActive ? " active" : ""}${depth > 0 ? " nested" : ""}`}
+          style={depth > 0 ? { paddingLeft: 12 + depth * 14 } : undefined}
+          title={path}
+          onPointerDown={(event) => fileDrag.startDrag(event, path)}
+          onClick={() => {
+            if (fileDrag.consumedClick()) return;
+            props.onOpen(path);
+          }}
+          onContextMenu={(event) => props.onMenu(event, fileMenu(path, groupId))}
+        >
+          <span className="file-icon-wrap">
+            <FileIcon path={path} size={14} />
+          </span>
+          <span className="file-name" title={path}>
+            {baseName(path)}
+          </span>
+          {mode === "flat" && (
+            <span className="file-dir" title={path}>
+              {compactPath(dirName(path))}
+            </span>
+          )}
+        </button>
+      </li>
+    );
+  };
 
   const dirRow = (
     node: DirNode,
@@ -229,18 +221,27 @@ export function Sidebar(props: SidebarProps) {
   ): React.ReactNode => {
     const key = `${groupId ?? "recent"}::${node.path}`;
     const open = !(collapsedDirs[key] ?? false);
+    const displayName = label ? compactPath(label) : (node.name.includes("/") ? compactPath(node.name) : node.name);
+
     return (
       <li key={`dir-${key}`}>
         <button
           type="button"
           className={`dir-row${label ? " root" : ""}${node.name.includes("/") ? " merged" : ""}`}
-          style={{ paddingLeft: 8 + depth * 12 }}
+          style={{ paddingLeft: 8 + depth * 14 }}
           title={node.path}
           onClick={() => setCollapsedDirs((current) => ({ ...current, [key]: open }))}
         >
-          <span className={`chevron${open ? "" : " collapsed"}`}>▾</span>
-          <span className="dir-name">{withBreaks(label ?? node.name)}</span>
-          <span className="count">{countFiles(node)}</span>
+          <span className="dir-chevron">
+            <IconChevron expanded={open} size={11} />
+          </span>
+          <span className="dir-icon-wrap">
+            {open ? <IconFolderOpen size={14} /> : <IconFolder size={14} />}
+          </span>
+          <span className="dir-name" title={node.path}>
+            {displayName}
+          </span>
+          <span className="badge count">{countFiles(node)}</span>
         </button>
         {open && (
           <ul className="file-list">
@@ -274,27 +275,45 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <div className="sidebar">
-      <div className="sidebar-head">
-        <button type="button" className="primary" onClick={props.onPickFile}>
-          打开文件
-        </button>
-        <button
-          type="button"
-          className="icon-button view-switch"
-          title={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
-          aria-label={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
-          onClick={() => setMode(mode === "flat" ? "tree" : "flat")}
-        >
-          {mode === "flat" ? <TreeIcon /> : <ListIcon />}
-        </button>
-      </div>
-
+      {/* 现代极简侧栏导航头：近期文件 + 快捷动作图标 */}
       <div className="sidebar-scroll">
         <section className="sidebar-section">
           <header className="section-title">
-            近期文件
-            <span className="count">{data.recents.length}</span>
+            <div className="section-title-left">
+              <span>近期文件</span>
+              <span className="badge count">{data.recents.length}</span>
+            </div>
+            <div className="section-actions">
+              {props.onNewFile && (
+                <button
+                  type="button"
+                  className="icon-action"
+                  title="新建文件 (Ctrl+N)"
+                  onClick={props.onNewFile}
+                >
+                  <IconPlus size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-action"
+                title="打开本地文件 (Ctrl+O)"
+                onClick={props.onPickFile}
+              >
+                <IconFolderOpenAction size={13} />
+              </button>
+              <button
+                type="button"
+                className="icon-action view-switch"
+                title={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
+                aria-label={mode === "flat" ? "切换为树级视图" : "切换为平铺视图"}
+                onClick={() => setMode(mode === "flat" ? "tree" : "flat")}
+              >
+                {mode === "flat" ? <IconTree size={13} /> : <IconList size={13} />}
+              </button>
+            </div>
           </header>
+
           {data.recents.length === 0 ? (
             <p className="empty-hint">打开过的文件会出现在这里</p>
           ) : (
@@ -304,10 +323,20 @@ export function Sidebar(props: SidebarProps) {
 
         <section className="sidebar-section">
           <header className="section-title">
-            分组
-            <button type="button" className="icon-button" title="新建分组" onClick={() => setCreating(true)}>
-              +
-            </button>
+            <div className="section-title-left">
+              <span>分组</span>
+              <span className="badge count">{data.groups.length}</span>
+            </div>
+            <div className="section-actions">
+              <button
+                type="button"
+                className="icon-action"
+                title="新建分组"
+                onClick={() => setCreating(true)}
+              >
+                <IconPlus size={13} />
+              </button>
+            </div>
           </header>
 
           {data.groups.map((group) => {
@@ -323,7 +352,12 @@ export function Sidebar(props: SidebarProps) {
                   onClick={() => setCollapsed((c) => ({ ...c, [group.id]: !isCollapsed }))}
                   onContextMenu={(event) => props.onMenu(event, groupMenu(group.id))}
                 >
-                  <span className={`chevron${isCollapsed ? " collapsed" : ""}`}>▾</span>
+                  <span className="group-chevron">
+                    <IconChevron expanded={!isCollapsed} size={11} />
+                  </span>
+                  <span className="dir-icon-wrap">
+                    {!isCollapsed ? <IconFolderOpen size={14} /> : <IconFolder size={14} />}
+                  </span>
                   {renaming === group.id ? (
                     <input
                       autoFocus
@@ -346,7 +380,7 @@ export function Sidebar(props: SidebarProps) {
                   ) : (
                     <span className="group-name">{group.name}</span>
                   )}
-                  <span className="count">{group.items.length}</span>
+                  <span className="badge count">{group.items.length}</span>
                 </header>
                 {!isCollapsed &&
                   (group.items.length === 0 ? (
