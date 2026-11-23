@@ -181,6 +181,13 @@ export function Sidebar(props: SidebarProps) {
       : [{ label: "从近期文件移除", onClick: () => props.onForgetRecent(path) }]),
   ];
 
+  /** 缩进网格：每层 16px，行首预留 6px；目录行的 chevron 宽 14px。 */
+  const indentStyle = (depth: number, extra = 0): React.CSSProperties =>
+    ({
+      paddingLeft: 6 + depth * 16 + extra,
+      "--depth": depth,
+    }) as React.CSSProperties;
+
   const fileRow = (path: string, groupId: string | undefined, depth: number) => {
     const isActive = activePath === path;
     return (
@@ -188,7 +195,8 @@ export function Sidebar(props: SidebarProps) {
         <button
           type="button"
           className={`file-row${isActive ? " active" : ""}${depth > 0 ? " nested" : ""}`}
-          style={depth > 0 ? { paddingLeft: 12 + depth * 14 } : undefined}
+          // 多出的 20px 补上父级 chevron 的占位，使文件名与同级目录名对齐
+          style={depth > 0 ? indentStyle(depth, 20) : undefined}
           title={path}
           onPointerDown={(event) => fileDrag.startDrag(event, path)}
           onClick={() => {
@@ -228,7 +236,7 @@ export function Sidebar(props: SidebarProps) {
         <button
           type="button"
           className={`dir-row${label ? " root" : ""}${node.name.includes("/") ? " merged" : ""}`}
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={indentStyle(depth)}
           title={node.path}
           onClick={() => setCollapsedDirs((current) => ({ ...current, [key]: open }))}
         >
