@@ -1234,7 +1234,7 @@ kbd {
 }
 
 /* ==========================================================================
-   CodeMirror 搜索与替换面板优化 (Search & Replace Panel)
+   类似 VS Code 的中文化搜索与替换面板 (Search & Replace Panel)
    ========================================================================== */
 .cm-panels {
   background: var(--bg-elev) !important;
@@ -1248,112 +1248,173 @@ kbd {
   border-bottom: 1px solid var(--border) !important;
 }
 
-.cm-search {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  gap: 8px 10px !important;
-  padding: 10px 16px !important;
-  font-family: var(--ui) !important;
-  font-size: calc(var(--font-ui-size, 14px) * 0.95) !important;
-  line-height: 1.4 !important;
+.vscode-search-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 14px;
+  font-family: var(--ui);
+  font-size: calc(var(--font-ui-size, 14px) * 0.95);
+  background: var(--bg-elev);
 }
 
-.cm-search .cm-textfield {
-  height: 32px !important;
-  min-width: 180px !important;
-  padding: 4px 10px !important;
-  font-family: var(--ui), var(--mono) !important;
-  font-size: calc(var(--font-ui-size, 14px) * 0.95) !important;
-  color: var(--text) !important;
-  background: var(--bg) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 6px !important;
-  outline: none !important;
-  transition: all 0.15s ease !important;
+.vs-toggle-btn {
+  margin-top: 4px;
+  color: var(--text-dim);
+  transition: transform 0.15s ease;
 }
 
-.cm-search .cm-textfield:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px var(--accent-soft) !important;
+.vs-search-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
 }
 
-.cm-search .cm-button {
-  height: 30px !important;
-  padding: 4px 12px !important;
-  font-family: var(--ui) !important;
-  font-size: calc(var(--font-ui-size, 14px) * 0.92) !important;
-  font-weight: 500 !important;
-  color: var(--text) !important;
-  background: var(--bg) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 6px !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
+.vs-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.cm-search .cm-button:hover {
-  background: var(--bg-hover) !important;
-  border-color: var(--border) !important;
+.vs-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 320px;
+  max-width: 100%;
 }
 
-.cm-search .cm-button:active {
-  background: var(--bg-active) !important;
+.vs-input {
+  width: 100%;
+  height: 30px;
+  padding: 4px 80px 4px 10px;
+  font-family: var(--ui), var(--mono);
+  font-size: calc(var(--font-ui-size, 14px) * 0.93);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+.vs-replace-input {
+  padding-right: 10px;
+}
+
+.vs-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.vs-input-modifiers {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vs-modifier-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.vs-modifier-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.vs-modifier-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.vs-count-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  min-width: 60px;
+  user-select: none;
+}
+
+.vs-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vs-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.vs-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.vs-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-family: var(--ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+
+.vs-text-btn:hover {
+  background: var(--bg-hover);
+}
+
+.vs-text-btn:active {
+  background: var(--bg-active);
   transform: translateY(1px);
 }
 
-.cm-search label {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 5px !important;
-  font-size: calc(var(--font-ui-size, 14px) * 0.9) !important;
-  color: var(--text-dim) !important;
-  cursor: pointer !important;
-  user-select: none !important;
-}
-
-.cm-search label input[type="checkbox"] {
-  width: 15px !important;
-  height: 15px !important;
-  accent-color: var(--accent) !important;
-  cursor: pointer !important;
-  margin: 0 !important;
-}
-
-.cm-search button[name="close"] {
-  width: 26px !important;
-  height: 26px !important;
-  margin-left: auto !important;
-  padding: 0 !important;
-  border-radius: 6px !important;
-  border: 1px solid transparent !important;
-  background: transparent !important;
-  color: var(--text-faint) !important;
-  font-size: 18px !important;
-  line-height: 1 !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  cursor: pointer !important;
-  transition: all 0.15s ease !important;
-}
-
-.cm-search button[name="close"]:hover {
-  background: var(--bg-hover) !important;
-  color: var(--text) !important;
-}
-
 /* ==========================================================================
-   偏好设置弹窗 (Settings Modal)
+   偏好设置现代化重构 (Modern 2-Column Settings Modal)
    ========================================================================== */
 .settings-overlay {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(8px);
   z-index: 100;
   display: flex;
   align-items: center;
@@ -1361,219 +1422,353 @@ kbd {
   animation: fadeIn 0.15s ease-out;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.settings-dialog {
-  width: 90%;
-  max-width: 540px;
-  max-height: 85vh;
+.settings-dialog.modern {
+  width: 780px;
+  max-width: 92vw;
+  height: 540px;
+  max-height: 88vh;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg), 0 20px 25px -5px rgba(0, 0, 0, 0.2);
+  border-radius: 14px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25), 0 1px 3px rgba(0, 0, 0, 0.1);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   overflow: hidden;
   animation: scaleUp 0.15s ease-out;
 }
 
-@keyframes scaleUp {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+/* 左侧导航栏 */
+.settings-sidebar {
+  width: 210px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  user-select: none;
 }
 
-.settings-header {
+.settings-sidebar-header {
+  padding: 18px 16px 14px;
+}
+
+.settings-logo-pill {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-header);
-}
-
-.settings-title {
-  font-size: 16px;
-  font-weight: 600;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text);
   letter-spacing: -0.01em;
 }
 
-.settings-close-btn {
+.settings-logo-pill .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 10px;
+  flex: 1;
+}
+
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.settings-nav-item .nav-icon {
+  font-size: 15px;
+}
+
+.settings-nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.settings-nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.settings-sidebar-footer {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-btn-ghost-danger {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-faint);
+  text-align: center;
+  transition: all 0.12s ease;
+}
+
+.settings-btn-ghost-danger:hover {
+  color: var(--danger);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+/* 右侧主工作区 */
+.settings-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.settings-content-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-breadcrumb {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.settings-close-modern-btn {
   width: 28px;
   height: 28px;
   border-radius: 6px;
   color: var(--text-dim);
 }
-.settings-close-btn:hover {
+.settings-close-modern-btn:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.settings-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 8px 16px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border);
-}
-
-.settings-tab-btn {
-  padding: 6px 14px;
-  border-radius: 6px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-dim);
-  transition: all 0.12s ease;
-}
-.settings-tab-btn:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-.settings-tab-btn.active {
-  color: var(--accent-text);
-  background: var(--accent-soft);
-  font-weight: 600;
-}
-
-.settings-body {
-  padding: 20px;
+.settings-content-scroll {
+  flex: 1;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  padding: 20px;
 }
 
-.settings-section {
+.settings-cards-stack {
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
-.settings-item {
+.settings-card {
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
-.settings-label {
+.settings-card-header {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
-.settings-label span:first-child {
+
+.settings-card-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
 }
-.settings-desc {
+
+.settings-card-subtitle {
   font-size: 12px;
   color: var(--text-dim);
 }
 
-/* 主题选择卡片 */
-.theme-toggle-group {
+/* 主题选择微缩卡片 */
+.theme-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 4px;
+  gap: 12px;
 }
 
-.theme-option {
+.theme-card {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 8px;
-  padding: 12px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-elev);
-  color: var(--text-dim);
-  font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
+}
+
+.theme-preview {
+  height: 64px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 4px;
   transition: all 0.15s ease;
 }
 
-.theme-option:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+.theme-card:hover .theme-preview {
   border-color: var(--text-faint);
+  transform: translateY(-1px);
 }
 
-.theme-option.active {
-  background: var(--accent-soft);
+.theme-card.selected .theme-preview {
   border-color: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-/* 字号选择器 */
-.size-control-group {
+.auto-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+  background: #f1f3f6;
+}
+
+.preview-split-light {
+  background: #ffffff;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 4px;
 }
 
-.size-presets {
+.preview-split-dark {
+  background: #18191d;
+  padding: 6px;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.light-preview {
+  background: #ffffff;
+}
+
+.dark-preview {
+  background: #18191d;
+}
+
+.preview-bar {
+  height: 5px;
+  width: 100%;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.08);
+  margin-bottom: 2px;
+}
+.dark-preview .preview-bar,
+.preview-split-dark .preview-bar {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.preview-line {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.15);
+}
+.dark-preview .preview-line,
+.preview-split-dark .preview-line {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.preview-line.w-80 { width: 80%; }
+.preview-line.w-70 { width: 70%; }
+.preview-line.w-60 { width: 60%; }
+.preview-line.w-50 { width: 50%; }
+.preview-line.w-40 { width: 40%; }
+
+.preview-line.blue { background: #3b82f6 !important; }
+.preview-line.purple { background: #a855f7 !important; }
+.preview-line.green { background: #22c55e !important; }
+
+.theme-card-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.theme-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.theme-badge {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* 分段选择器 (Segmented Control) */
+.segmented-control {
+  display: flex;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
-.size-btn {
-  position: relative;
-  padding: 5px 12px;
+.segmented-item {
+  padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: var(--bg-elev);
+  background: var(--bg);
   color: var(--text-dim);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.12s ease;
 }
 
-.size-btn:hover {
+.segmented-item:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.size-btn.active {
+.segmented-item.active {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
   font-weight: 600;
 }
 
-.badge-rec {
-  margin-left: 4px;
-  font-size: 10px;
-  opacity: 0.85;
-}
-
-.size-slider-row {
+.stepper-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 4px;
+  gap: 12px;
 }
 
-.size-slider-row input[type="range"] {
+.stepper-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.stepper-row input[type="range"] {
   flex: 1;
   accent-color: var(--accent);
   cursor: pointer;
 }
 
-.size-value {
-  min-width: 42px;
+.stepper-val {
+  min-width: 44px;
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 600;
@@ -1581,14 +1776,14 @@ kbd {
   text-align: right;
 }
 
-/* 字体选择下拉与自定义 */
-.font-select-group {
+.modern-form-row {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.settings-select {
+.modern-select,
+.modern-input {
   width: 100%;
   height: 34px;
   padding: 4px 10px;
@@ -1599,71 +1794,92 @@ kbd {
   font-family: inherit;
   font-size: 13px;
   outline: none;
-  cursor: pointer;
+  transition: all 0.14s ease;
 }
-.settings-select:focus {
+
+.modern-select:focus,
+.modern-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.settings-input {
-  width: 100%;
-  height: 34px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  outline: none;
-  transition: all 0.15s ease;
-}
-.settings-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-/* 效果预览框 */
-.font-preview-box {
+/* 现代代码预览盒 */
+.modern-preview-box {
   padding: 12px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--editor-bg);
   color: var(--text);
   line-height: 1.6;
-  white-space: pre-wrap;
   user-select: none;
 }
 
-/* 底部操作 */
-.settings-footer {
+.code-line {
+  display: flex;
+  align-items: center;
+  white-space: pre;
+}
+
+.code-ln {
+  display: inline-block;
+  width: 24px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.code-kw { color: var(--tok-keyword); font-weight: 600; }
+.code-fn { color: var(--tok-function); }
+.code-str { color: var(--tok-string); }
+.code-comment { color: var(--tok-comment); font-style: italic; }
+
+/* 快捷键速查卡片 */
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.shortcut-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.shortcut-card.highlight {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.shortcut-name {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.shortcut-keys {
+  display: flex;
+  gap: 3px;
+}
+
+/* 底部状态 */
+.settings-content-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 12px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-header);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-sidebar);
 }
 
-.settings-reset-btn {
-  font-size: 12.5px;
-  color: var(--text-faint);
-  padding: 6px 10px;
-  border-radius: 5px;
-  transition: all 0.12s ease;
-}
-.settings-reset-btn:hover {
-  color: var(--danger);
-  background: rgba(220, 38, 38, 0.08);
-}
-
-.settings-tip {
+.settings-status-tip {
   font-size: 12px;
   color: var(--text-faint);
 }
 
-.settings-save-btn {
+.settings-done-btn {
   padding: 6px 18px;
   border-radius: 6px;
   font-size: 13px;

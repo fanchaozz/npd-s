@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { IconClose, IconMonitor, IconMoon, IconSun } from "./Icons";
+import { IconClose } from "./Icons";
 import { DEFAULT_SETTINGS, type UserSettings } from "../lib/settings";
 
 interface SettingsModalProps {
@@ -10,22 +10,22 @@ interface SettingsModalProps {
 }
 
 const UI_FONT_PRESETS = [
-  { label: "系统默认", value: "default" },
+  { label: "系统默认 (Segoe UI / 系统字体)", value: "default" },
   { label: "微软雅黑 (Microsoft YaHei)", value: '"Microsoft YaHei", sans-serif' },
   { label: "苹方 (PingFang SC)", value: '"PingFang SC", "Hiragino Sans GB", sans-serif' },
   { label: "Segoe UI", value: '"Segoe UI", sans-serif' },
 ];
 
 const EDITOR_FONT_PRESETS = [
-  { label: "Cascadia Code", value: '"Cascadia Code", Consolas, monospace' },
+  { label: "Cascadia Code (推荐)", value: '"Cascadia Code", Consolas, monospace' },
   { label: "JetBrains Mono", value: '"JetBrains Mono", Consolas, monospace' },
   { label: "Fira Code", value: '"Fira Code", Consolas, monospace' },
-  { label: "Consolas", value: 'Consolas, monospace' },
+  { label: "Consolas", value: "Consolas, monospace" },
   { label: "Source Code Pro", value: '"Source Code Pro", Consolas, monospace' },
 ];
 
 export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<"appearance" | "editor">("appearance");
+  const [activeNav, setActiveNav] = useState<"appearance" | "editor" | "shortcuts">("appearance");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,97 +51,166 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
 
   return (
     <div className="settings-overlay" onClick={onClose}>
-      <div className="settings-dialog" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        {/* 标题栏 */}
-        <div className="settings-header">
-          <div className="settings-title">偏好设置</div>
-          <button
-            type="button"
-            className="icon-button settings-close-btn"
-            title="关闭 (Esc)"
-            onClick={onClose}
-          >
-            <IconClose size={16} />
-          </button>
-        </div>
+      <div className="settings-dialog modern" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        {/* 左侧侧边栏导航 */}
+        <aside className="settings-sidebar">
+          <div className="settings-sidebar-header">
+            <div className="settings-logo-pill">
+              <span className="dot" />
+              <span>npd-s 偏好设置</span>
+            </div>
+          </div>
 
-        {/* 导航标签 */}
-        <div className="settings-tabs">
-          <button
-            type="button"
-            className={`settings-tab-btn${activeTab === "appearance" ? " active" : ""}`}
-            onClick={() => setActiveTab("appearance")}
-          >
-            外观与界面
-          </button>
-          <button
-            type="button"
-            className={`settings-tab-btn${activeTab === "editor" ? " active" : ""}`}
-            onClick={() => setActiveTab("editor")}
-          >
-            代码与编辑器
-          </button>
-        </div>
+          <nav className="settings-nav">
+            <button
+              type="button"
+              className={`settings-nav-item${activeNav === "appearance" ? " active" : ""}`}
+              onClick={() => setActiveNav("appearance")}
+            >
+              <span className="nav-icon">🎨</span>
+              <span className="nav-text">外观与主题</span>
+            </button>
+            <button
+              type="button"
+              className={`settings-nav-item${activeNav === "editor" ? " active" : ""}`}
+              onClick={() => setActiveNav("editor")}
+            >
+              <span className="nav-icon">💻</span>
+              <span className="nav-text">代码与字体</span>
+            </button>
+            <button
+              type="button"
+              className={`settings-nav-item${activeNav === "shortcuts" ? " active" : ""}`}
+              onClick={() => setActiveNav("shortcuts")}
+            >
+              <span className="nav-icon">⌨️</span>
+              <span className="nav-text">快捷键速查</span>
+            </button>
+          </nav>
 
-        {/* 内容区域 */}
-        <div className="settings-body">
-          {activeTab === "appearance" && (
-            <div className="settings-section">
-              {/* 主题选择 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>主题模式</span>
-                  <span className="settings-desc">选择应用界面的明暗配色风格</span>
-                </div>
-                <div className="theme-toggle-group">
-                  <button
-                    type="button"
-                    className={`theme-option${settings.theme === "auto" ? " active" : ""}`}
-                    onClick={() => update({ theme: "auto" })}
-                  >
-                    <IconMonitor size={16} />
-                    <span>跟随系统</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`theme-option${settings.theme === "light" ? " active" : ""}`}
-                    onClick={() => update({ theme: "light" })}
-                  >
-                    <IconSun size={16} />
-                    <span>浅色模式</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`theme-option${settings.theme === "dark" ? " active" : ""}`}
-                    onClick={() => update({ theme: "dark" })}
-                  >
-                    <IconMoon size={16} />
-                    <span>深色模式</span>
-                  </button>
-                </div>
-              </div>
+          <div className="settings-sidebar-footer">
+            <button type="button" className="settings-btn-ghost-danger" onClick={resetDefaults}>
+              恢复默认设置
+            </button>
+          </div>
+        </aside>
 
-              {/* 界面字号 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>界面字号 (UI)</span>
-                  <span className="settings-desc">调大可使顶栏、侧栏、搜索替换及所有中文字体更清晰</span>
+        {/* 右侧主工作区 */}
+        <main className="settings-content">
+          <header className="settings-content-header">
+            <div className="settings-breadcrumb">
+              {activeNav === "appearance" && "外观与主题 / Appearance & Themes"}
+              {activeNav === "editor" && "代码与字体 / Editor & Typography"}
+              {activeNav === "shortcuts" && "键盘快捷键速查 / Shortcuts"}
+            </div>
+            <button
+              type="button"
+              className="icon-button settings-close-modern-btn"
+              title="关闭 (Esc)"
+              onClick={onClose}
+            >
+              <IconClose size={16} />
+            </button>
+          </header>
+
+          <div className="settings-content-scroll">
+            {activeNav === "appearance" && (
+              <div className="settings-cards-stack">
+                {/* 主题选择卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">主题配色</div>
+                    <div className="settings-card-subtitle">选择符合视觉习惯的深浅风格，改动即时生效</div>
+                  </div>
+
+                  <div className="theme-grid">
+                    {/* 跟随系统卡片 */}
+                    <div
+                      className={`theme-card${settings.theme === "auto" ? " selected" : ""}`}
+                      onClick={() => update({ theme: "auto" })}
+                    >
+                      <div className="theme-preview auto-preview">
+                        <div className="preview-split-light">
+                          <div className="preview-bar" />
+                          <div className="preview-line w-70" />
+                          <div className="preview-line w-40" />
+                        </div>
+                        <div className="preview-split-dark">
+                          <div className="preview-bar" />
+                          <div className="preview-line w-70" />
+                          <div className="preview-line w-40" />
+                        </div>
+                      </div>
+                      <div className="theme-card-caption">
+                        <span className="theme-name">跟随系统</span>
+                        <span className="theme-badge">自动</span>
+                      </div>
+                    </div>
+
+                    {/* 浅色模式卡片 */}
+                    <div
+                      className={`theme-card${settings.theme === "light" ? " selected" : ""}`}
+                      onClick={() => update({ theme: "light" })}
+                    >
+                      <div className="theme-preview light-preview">
+                        <div className="preview-bar" />
+                        <div className="preview-line w-80 blue" />
+                        <div className="preview-line w-50" />
+                        <div className="preview-line w-60 green" />
+                      </div>
+                      <div className="theme-card-caption">
+                        <span className="theme-name">浅色模式</span>
+                        <span className="theme-badge">明亮</span>
+                      </div>
+                    </div>
+
+                    {/* 深色模式卡片 */}
+                    <div
+                      className={`theme-card${settings.theme === "dark" ? " selected" : ""}`}
+                      onClick={() => update({ theme: "dark" })}
+                    >
+                      <div className="theme-preview dark-preview">
+                        <div className="preview-bar" />
+                        <div className="preview-line w-80 purple" />
+                        <div className="preview-line w-50" />
+                        <div className="preview-line w-60 green" />
+                      </div>
+                      <div className="theme-card-caption">
+                        <span className="theme-name">深色模式</span>
+                        <span className="theme-badge">暗黑</span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="size-control-group">
-                  <div className="size-presets">
-                    {[12, 13, 14, 15, 16].map((size) => (
+
+                {/* 界面字号卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">界面字号 (UI)</div>
+                    <div className="settings-card-subtitle">控制顶栏、侧边栏、搜索替换及所有中文界面的文字大小</div>
+                  </div>
+
+                  <div className="segmented-control">
+                    {[
+                      { size: 12, label: "12px 紧凑" },
+                      { size: 13, label: "13px 标准" },
+                      { size: 14, label: "14px 默认" },
+                      { size: 15, label: "15px 舒适" },
+                      { size: 16, label: "16px 大字" },
+                    ].map((item) => (
                       <button
-                        key={size}
+                        key={item.size}
                         type="button"
-                        className={`size-btn${settings.uiFontSize === size ? " active" : ""}`}
-                        onClick={() => update({ uiFontSize: size })}
+                        className={`segmented-item${settings.uiFontSize === item.size ? " active" : ""}`}
+                        onClick={() => update({ uiFontSize: item.size })}
                       >
-                        {size}px
-                        {size === 14 && <span className="badge-rec">默认</span>}
+                        {item.label}
                       </button>
                     ))}
                   </div>
-                  <div className="size-slider-row">
+
+                  <div className="stepper-row">
+                    <span className="stepper-label">细粒度调节：</span>
                     <input
                       type="range"
                       min={12}
@@ -150,75 +219,84 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                       value={settings.uiFontSize}
                       onChange={(e) => update({ uiFontSize: Number(e.target.value) })}
                     />
-                    <span className="size-value">{settings.uiFontSize}px</span>
+                    <span className="stepper-val">{settings.uiFontSize}px</span>
+                  </div>
+                </div>
+
+                {/* 界面字体卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">界面字体</div>
+                    <div className="settings-card-subtitle">全局 UI 文本显示采用的字体族</div>
+                  </div>
+
+                  <div className="modern-form-row">
+                    <select
+                      className="modern-select"
+                      value={
+                        UI_FONT_PRESETS.some((p) => p.value === settings.uiFontFamily)
+                          ? settings.uiFontFamily
+                          : "custom"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "custom") {
+                          update({ uiFontFamily: e.target.value });
+                        }
+                      }}
+                    >
+                      {UI_FONT_PRESETS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                      {!UI_FONT_PRESETS.some((p) => p.value === settings.uiFontFamily) && (
+                        <option value="custom">自定义界面字体</option>
+                      )}
+                    </select>
+
+                    <input
+                      type="text"
+                      className="modern-input"
+                      placeholder="自定义字体族，例如 'Microsoft YaHei', sans-serif"
+                      value={settings.uiFontFamily === "default" ? "" : settings.uiFontFamily}
+                      onChange={(e) => update({ uiFontFamily: e.target.value.trim() || "default" })}
+                    />
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* 界面字体 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>界面字体</span>
-                  <span className="settings-desc">应用于标题栏、侧边栏和常规 UI 文本</span>
-                </div>
-                <div className="font-select-group">
-                  <select
-                    className="settings-select"
-                    value={
-                      UI_FONT_PRESETS.some((p) => p.value === settings.uiFontFamily)
-                        ? settings.uiFontFamily
-                        : "custom"
-                    }
-                    onChange={(e) => {
-                      if (e.target.value !== "custom") {
-                        update({ uiFontFamily: e.target.value });
-                      }
-                    }}
-                  >
-                    {UI_FONT_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                    {!UI_FONT_PRESETS.some((p) => p.value === settings.uiFontFamily) && (
-                      <option value="custom">自定义字体</option>
-                    )}
-                  </select>
-                  <input
-                    type="text"
-                    className="settings-input"
-                    placeholder="输入字体名称，如 'Microsoft YaHei', sans-serif"
-                    value={settings.uiFontFamily === "default" ? "" : settings.uiFontFamily}
-                    onChange={(e) => update({ uiFontFamily: e.target.value.trim() || "default" })}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+            {activeNav === "editor" && (
+              <div className="settings-cards-stack">
+                {/* 编辑器字号卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">编辑器代码字号</div>
+                    <div className="settings-card-subtitle">控制编辑区代码与文本的查看/编辑字号</div>
+                  </div>
 
-          {activeTab === "editor" && (
-            <div className="settings-section">
-              {/* 编辑器字号 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>编辑器字号</span>
-                  <span className="settings-desc">控制文本和代码查看/编辑时的文字大小</span>
-                </div>
-                <div className="size-control-group">
-                  <div className="size-presets">
-                    {[13, 14, 15, 16, 18, 20].map((size) => (
+                  <div className="segmented-control">
+                    {[
+                      { size: 13, label: "13px" },
+                      { size: 14, label: "14px" },
+                      { size: 15, label: "15px 推荐" },
+                      { size: 16, label: "16px" },
+                      { size: 18, label: "18px" },
+                      { size: 20, label: "20px" },
+                    ].map((item) => (
                       <button
-                        key={size}
+                        key={item.size}
                         type="button"
-                        className={`size-btn${settings.editorFontSize === size ? " active" : ""}`}
-                        onClick={() => update({ editorFontSize: size })}
+                        className={`segmented-item${settings.editorFontSize === item.size ? " active" : ""}`}
+                        onClick={() => update({ editorFontSize: item.size })}
                       >
-                        {size}px
-                        {size === 15 && <span className="badge-rec">推荐</span>}
+                        {item.label}
                       </button>
                     ))}
                   </div>
-                  <div className="size-slider-row">
+
+                  <div className="stepper-row">
+                    <span className="stepper-label">细粒度调节：</span>
                     <input
                       type="range"
                       min={12}
@@ -227,80 +305,144 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                       value={settings.editorFontSize}
                       onChange={(e) => update({ editorFontSize: Number(e.target.value) })}
                     />
-                    <span className="size-value">{settings.editorFontSize}px</span>
+                    <span className="stepper-val">{settings.editorFontSize}px</span>
+                  </div>
+                </div>
+
+                {/* 代码字体卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">代码等宽字体</div>
+                    <div className="settings-card-subtitle">支持 Cascadia Code, JetBrains Mono 等现代编程连字字体</div>
+                  </div>
+
+                  <div className="modern-form-row">
+                    <select
+                      className="modern-select"
+                      value={
+                        EDITOR_FONT_PRESETS.some((p) => p.value === settings.editorFontFamily)
+                          ? settings.editorFontFamily
+                          : "custom"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "custom") {
+                          update({ editorFontFamily: e.target.value });
+                        }
+                      }}
+                    >
+                      {EDITOR_FONT_PRESETS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                      {!EDITOR_FONT_PRESETS.some((p) => p.value === settings.editorFontFamily) && (
+                        <option value="custom">自定义编程字体</option>
+                      )}
+                    </select>
+
+                    <input
+                      type="text"
+                      className="modern-input"
+                      placeholder="自定义等宽字体，例如 Cascadia Code, Consolas"
+                      value={settings.editorFontFamily}
+                      onChange={(e) => update({ editorFontFamily: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                {/* 实时效果预览窗 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">效果即时预览</div>
+                    <div className="settings-card-subtitle">真实渲染编辑器排版效果</div>
+                  </div>
+
+                  <div
+                    className="modern-preview-box"
+                    style={{
+                      fontSize: `${settings.editorFontSize}px`,
+                      fontFamily: settings.editorFontFamily,
+                    }}
+                  >
+                    <div className="code-line">
+                      <span className="code-ln">1</span>
+                      <span className="code-kw">function</span> <span className="code-fn">greetDeveloper</span>() &#123;
+                    </div>
+                    <div className="code-line">
+                      <span className="code-ln">2</span>
+                      &nbsp;&nbsp;<span className="code-str">"你好，npd-s 桌面工作台！"</span>;
+                    </div>
+                    <div className="code-line">
+                      <span className="code-ln">3</span>
+                      &nbsp;&nbsp;<span className="code-comment">// 符号连字验证: =&gt; &lt;= != !== &amp;&amp; || ===</span>
+                    </div>
+                    <div className="code-line">
+                      <span className="code-ln">4</span>
+                      &#125;
+                    </div>
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* 编辑器代码字体 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>代码等宽字体</span>
-                  <span className="settings-desc">优化排版与连字体验的高品质编程字体</span>
-                </div>
-                <div className="font-select-group">
-                  <select
-                    className="settings-select"
-                    value={
-                      EDITOR_FONT_PRESETS.some((p) => p.value === settings.editorFontFamily)
-                        ? settings.editorFontFamily
-                        : "custom"
-                    }
-                    onChange={(e) => {
-                      if (e.target.value !== "custom") {
-                        update({ editorFontFamily: e.target.value });
-                      }
-                    }}
-                  >
-                    {EDITOR_FONT_PRESETS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                    {!EDITOR_FONT_PRESETS.some((p) => p.value === settings.editorFontFamily) && (
-                      <option value="custom">自定义字体</option>
-                    )}
-                  </select>
-                  <input
-                    type="text"
-                    className="settings-input"
-                    placeholder="输入等宽字体名称，如 Cascadia Code, Consolas"
-                    value={settings.editorFontFamily}
-                    onChange={(e) => update({ editorFontFamily: e.target.value })}
-                  />
+            {activeNav === "shortcuts" && (
+              <div className="settings-cards-stack">
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">键盘快捷键指南</div>
+                    <div className="settings-card-subtitle">快速掌握 npd-s 高效键盘工作流</div>
+                  </div>
+
+                  <div className="shortcuts-grid">
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">查找文本</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>F</kbd></div>
+                    </div>
+                    <div className="shortcut-card highlight">
+                      <div className="shortcut-name">呼出替换</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>R</kbd></div>
+                    </div>
+                    <div className="shortcut-card highlight">
+                      <div className="shortcut-name">偏好设置</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>,</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">一键格式化</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">新建文件</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>N</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">新建画板</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">保存当前标签</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>S</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">隐藏/显示侧栏</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>B</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">关闭当前标签</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>W</kbd></div>
+                    </div>
+                  </div>
                 </div>
               </div>
+            )}
+          </div>
 
-              {/* 预览示例 */}
-              <div className="settings-item">
-                <div className="settings-label">
-                  <span>效果即时预览</span>
-                </div>
-                <div
-                  className="font-preview-box"
-                  style={{
-                    fontSize: `${settings.editorFontSize}px`,
-                    fontFamily: settings.editorFontFamily,
-                  }}
-                >
-                  <div>const message = "你好，npd-s 桌面工作台！";</div>
-                  <div style={{ color: "var(--tok-comment)" }}>// 1234567890 &lt;&gt; =&gt; != == &amp;&amp; ||</div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* 底部按钮栏 */}
-        <div className="settings-footer">
-          <button type="button" className="settings-reset-btn" onClick={resetDefaults}>
-            恢复默认设置
-          </button>
-          <div className="settings-tip">改动即时生效并自动持久化</div>
-          <button type="button" className="action-btn settings-save-btn" onClick={onClose}>
-            完成
-          </button>
-        </div>
+          <footer className="settings-content-footer">
+            <span className="settings-status-tip">✨ 改动已即时生效并保存到本地</span>
+            <button type="button" className="action-btn primary settings-done-btn" onClick={onClose}>
+              完成
+            </button>
+          </footer>
+        </main>
       </div>
     </div>
   );

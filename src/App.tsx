@@ -7,6 +7,7 @@ import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icon
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
+import { openReplaceInView } from "./editor";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
@@ -697,6 +698,17 @@ export default function App() {
         setSettingsOpen((open) => !open);
         return;
       }
+      if (key === "r") {
+        if (activeId && views.current.has(activeId)) {
+          const view = views.current.get(activeId);
+          if (view) {
+            event.preventDefault();
+            event.stopPropagation();
+            openReplaceInView(view);
+            return;
+          }
+        }
+      }
       if (key === "f") {
         if (!event.shiftKey) return;
         event.preventDefault();
@@ -857,8 +869,9 @@ export default function App() {
                   <li><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开文件</li>
                   <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存 / 另存为</li>
                   <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> 格式化文档</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>F</kbd> 查找与替换</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>,</kbd> 偏好设置（主题/字体/字号）</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>F</kbd> 查找</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>R</kbd> 替换</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>,</kbd> 偏好设置</li>
                   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
                   <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
                 </ul>

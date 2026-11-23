@@ -10,7 +10,10 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { VsCodeSearchPanel, openReplaceInView } from "./searchPanel";
 import type { Highlight } from "../types";
+
+export { openReplaceInView };
 
 const setHighlightEffect = StateEffect.define<DecorationSet>();
 
@@ -99,10 +102,26 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         highlightSpecialChars(),
         history(),
         drawSelection(),
-        search({ top: true }),
+        search({
+          top: true,
+          createPanel: (v) => new VsCodeSearchPanel(v),
+        }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ spellcheck: "false" }),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        keymap.of([
+          {
+            key: "Mod-r",
+            run: (v) => {
+              openReplaceInView(v);
+              return true;
+            },
+            scope: "editor",
+          },
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          indentWithTab,
+        ]),
         highlightField,
         baseTheme,
         EditorView.updateListener.of((update) => {
