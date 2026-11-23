@@ -18,7 +18,7 @@ interface SidebarProps {
   activePath: string | null;
   onOpen: (path: string) => void;
   onPickFile: () => void;
-  onNewFile?: () => void;
+  onNewFile?: (event: React.MouseEvent<HTMLElement>) => void;
   onMenu: (event: React.MouseEvent, items: MenuItem[]) => void;
   onCreateGroup: (name: string, path?: string) => void;
   onRenameGroup: (id: string, name: string) => void;
@@ -288,7 +288,8 @@ export function Sidebar(props: SidebarProps) {
                 <button
                   type="button"
                   className="icon-action"
-                  title="新建文件 (Ctrl+N)"
+                  title="新建 (Ctrl+N / Ctrl+Shift+N)"
+                  aria-label="新建"
                   onClick={props.onNewFile}
                 >
                   <IconPlus size={13} />

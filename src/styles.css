@@ -956,7 +956,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   padding: 6px 10px;
   border-radius: 5px;
@@ -965,8 +965,31 @@ kbd {
   color: var(--text);
   transition: background 0.1s ease;
 }
+.menu-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.menu-shortcut {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  letter-spacing: 0.2px;
+}
 .menu-button:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+.menu-button:hover:not(:disabled) .menu-shortcut {
+  color: var(--text-dim);
 }
 .menu-button:disabled {
   opacity: 0.45;

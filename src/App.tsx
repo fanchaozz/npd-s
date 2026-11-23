@@ -3,7 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
-import { IconSave, IconSidebar } from "./components/Icons";
+import { FileIcon, IconSave, IconSidebar } from "./components/Icons";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { copyText } from "./lib/clipboard";
@@ -418,7 +418,8 @@ export default function App() {
 
       return [
         {
-          label: "格式化文档  Ctrl+Shift+F",
+          label: "格式化文档",
+          shortcut: "Ctrl+Shift+F",
           disabled: !canFormat(tab),
           onClick: () => void formatDocument(tab.id),
         },
@@ -450,6 +451,7 @@ export default function App() {
         { label: "", separator: true },
         {
           label: tab.kind === "untitled" ? "保存到指定路径…" : "保存",
+          shortcut: "Ctrl+S",
           onClick: () => void saveTab(tab.id),
         },
       ];
@@ -494,6 +496,33 @@ export default function App() {
     event.stopPropagation();
     setMenu({ x: event.clientX, y: event.clientY, items });
   }, []);
+
+  const openNewMenu = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = event.currentTarget.getBoundingClientRect();
+      setMenu({
+        x: Math.round(rect.left),
+        y: Math.round(rect.bottom + 4),
+        items: [
+          {
+            label: "新建文本文件",
+            shortcut: "Ctrl+N",
+            icon: <FileIcon path="untitled.txt" size={14} />,
+            onClick: newFile,
+          },
+          {
+            label: "新建画板",
+            shortcut: "Ctrl+Shift+N",
+            icon: <FileIcon path="board.excalidraw" size={14} />,
+            onClick: newBoard,
+          },
+        ],
+      });
+    },
+    [newBoard, newFile],
+  );
 
   // Copies the resolved path so it can be pasted into Explorer or a shell.
   const copyPath = useCallback(async (path: string) => {
@@ -722,7 +751,7 @@ export default function App() {
             activeId={activeId}
             onActivate={setActiveId}
             onClose={(id) => void closeTab(id)}
-            onNew={newFile}
+            onNew={openNewMenu}
           />
         </div>
 
@@ -749,7 +778,7 @@ export default function App() {
                 activePath={activeTab?.path ?? null}
                 onOpen={(path) => void openPath(path)}
                 onPickFile={() => void pickAndOpen()}
-                onNewFile={newFile}
+                onNewFile={openNewMenu}
                 onMenu={openMenu}
                 createRequest={createRequest}
                 onCreateGroup={(name, path) => applyData(ipc.createGroup(name, path))}
@@ -794,9 +823,11 @@ export default function App() {
                   </button>
                 </div>
                 <ul className="shortcuts">
-                  <li><kbd>Ctrl</kbd> + <kbd>N</kbd> 新建文件</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>N</kbd> 新建文本</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> 新建画板</li>
                   <li><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开文件</li>
                   <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存 / 另存为</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> 格式化文档</li>
                   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
                   <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
                 </ul>

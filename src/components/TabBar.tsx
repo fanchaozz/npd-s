@@ -6,7 +6,7 @@ interface TabBarProps {
   activeId: string | null;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
-  onNew?: () => void;
+  onNew?: (event: React.MouseEvent<HTMLElement>) => void;
 }
 
 export function TabBar({ tabs, activeId, onActivate, onClose, onNew }: TabBarProps) {
@@ -69,7 +69,8 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew }: TabBarPro
         <button
           type="button"
           className="tab-new-btn"
-          title="新建文件 (Ctrl+N)"
+          title="新建 (Ctrl+N / Ctrl+Shift+N)"
+          aria-label="新建"
           onClick={onNew}
         >
           <IconPlus size={14} />
