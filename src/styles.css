@@ -8,7 +8,6 @@
   --bg-active: #dfe3e8;
   --border: #e2e4e9;
   --border-subtle: rgba(0, 0, 0, 0.06);
-  --guide: rgba(15, 23, 42, 0.20);
 
   --text: #0f172a;
   --text-dim: #475569;
@@ -61,7 +60,6 @@
     --bg-active: #323640;
     --border: #2a2d36;
     --border-subtle: rgba(255, 255, 255, 0.07);
-    --guide: rgba(255, 255, 255, 0.22);
 
     --text: #f1f5f9;
     --text-dim: #94a3b8;
@@ -110,7 +108,6 @@
   --bg-active: #323640;
   --border: #2a2d36;
   --border-subtle: rgba(255, 255, 255, 0.07);
-  --guide: rgba(255, 255, 255, 0.22);
 
   --text: #f1f5f9;
   --text-dim: #94a3b8;
@@ -542,8 +539,6 @@ input {
 
 /* 文件行条目 */
 .file-row {
-  --indent-step: 20px;
-  --tick: 32px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -557,17 +552,6 @@ input {
   overflow: hidden;
   position: relative;
   transition: background-color 0.1s ease, color 0.1s ease;
-  /* 第一层：从父级竖线伸出的分支横线；第二层：逐级缩进竖线 */
-  background-image:
-    linear-gradient(to right, var(--guide) 0 var(--tick), transparent var(--tick)),
-    repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--indent-step));
-  background-size:
-    var(--tick) 1px,
-    calc(var(--depth, 0) * var(--indent-step)) 100%;
-  background-position:
-    calc(13px + (var(--depth, 0) - 1) * var(--indent-step)) calc(50% - 0.5px),
-    13px 0;
-  background-repeat: no-repeat;
 }
 .file-row:hover {
   background-color: var(--bg-hover);
@@ -616,8 +600,6 @@ input {
 
 /* 目录行条目（树级视图） */
 .dir-row {
-  --indent-step: 20px;
-  --tick: 12px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -631,16 +613,6 @@ input {
   cursor: pointer;
   overflow: hidden;
   transition: background-color 0.1s ease, color 0.1s ease;
-  background-image:
-    linear-gradient(to right, var(--guide) 0 var(--tick), transparent var(--tick)),
-    repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--indent-step));
-  background-size:
-    var(--tick) 1px,
-    calc(var(--depth, 0) * var(--indent-step)) 100%;
-  background-position:
-    calc(13px + (var(--depth, 0) - 1) * var(--indent-step)) calc(50% - 0.5px),
-    13px 0;
-  background-repeat: no-repeat;
 }
 .dir-row:hover {
   background-color: var(--bg-hover);
@@ -696,17 +668,7 @@ input {
 
 /* 分组内容整体下探一级：分组头等于 depth -1 的目录，否则内部树根/文件行会与
    分组名齐平，看不出从属关系。竖线与分组 chevron 中心对齐，与内部网格同间距。 */
-.group > .file-list {
-  margin-left: 13px;
-  padding-left: 7px;
-  border-left: 1px solid var(--guide);
-}
 
-/* 平铺视图没有 chevron 列，再补一段，使文件名落在分组名右侧一级
-   （树级视图的行带内联 padding，不受这条影响） */
-.group > .file-list > li > .file-row {
-  padding-left: 24px;
-}
 
 .group-head {
   display: flex;

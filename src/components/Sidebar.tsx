@@ -181,22 +181,21 @@ export function Sidebar(props: SidebarProps) {
       : [{ label: "从近期文件移除", onClick: () => props.onForgetRecent(path) }]),
   ];
 
-  /** 缩进网格：每层 20px，行首预留 6px；目录行的 chevron 宽 14px。 */
-  const indentStyle = (depth: number, extra = 0): React.CSSProperties =>
-    ({
-      paddingLeft: 6 + depth * 20 + extra,
-      "--depth": depth,
-    }) as React.CSSProperties;
+  // 缩进网格：每层 18px；行首 6px；目录 chevron 宽 14px + 间距 6px = 20px 占位。
+  const INDENT = 18;
+  const indentStyle = (depth: number, extra = 0): React.CSSProperties => ({
+    paddingLeft: 6 + depth * INDENT + extra,
+  });
 
-  const fileRow = (path: string, groupId: string | undefined, depth: number) => {
+  /** `nested` 表示「树级视图里的子项」，只有它才隐藏行尾路径。 */
+  const fileRow = (path: string, groupId: string | undefined, depth: number, nested: boolean) => {
     const isActive = activePath === path;
     return (
       <li key={`${groupId ?? "recent"}-${path}`}>
         <button
           type="button"
-          className={`file-row${isActive ? " active" : ""}${depth > 0 ? " nested" : ""}`}
-          // 多出的 24px 补上父级 chevron 的占位，使文件图标落在父级名称右侧
-          style={depth > 0 ? indentStyle(depth, 24) : undefined}
+          className={`file-row${isActive ? " active" : ""}${nested ? " nested" : ""}`}
+          style={depth > 0 ? indentStyle(depth, 20) : undefined}
           title={path}
           onPointerDown={(event) => fileDrag.startDrag(event, path)}
           onClick={() => {
@@ -211,7 +210,7 @@ export function Sidebar(props: SidebarProps) {
           <span className="file-name" title={path}>
             {baseName(path)}
           </span>
-          {mode === "flat" && (
+          {!nested && (
             <span className="file-dir" title={path}>
               {compactPath(dirName(path))}
             </span>
@@ -254,7 +253,7 @@ export function Sidebar(props: SidebarProps) {
         {open && (
           <ul className="file-list">
             {node.dirs.map((child) => dirRow(child, groupId, depth + 1))}
-            {node.files.map((path) => fileRow(path, groupId, depth + 1))}
+            {node.files.map((path) => fileRow(path, groupId, depth + 1, true))}
           </ul>
         )}
       </li>
@@ -262,21 +261,29 @@ export function Sidebar(props: SidebarProps) {
   };
 
   const fileList = (paths: string[], groupId?: string) => {
+    // 分组内容整体比分组名深一级，否则分组头与内部树根齐平、看不出从属关系。
+    const base = groupId ? 1 : 0;
+
     if (mode === "flat") {
-      return <ul className="file-list">{paths.map((path) => fileRow(path, groupId, 0))}</ul>;
+      return (
+        <ul className="file-list">
+          {paths.map((path) => fileRow(path, groupId, base, false))}
+        </ul>
+      );
     }
+
     const tree = compress(buildTree(paths));
     if (!tree.path) {
       return (
         <ul className="file-list tree">
-          {tree.dirs.map((node) => dirRow(node, groupId, 0))}
-          {tree.files.map((path) => fileRow(path, groupId, 0))}
+          {tree.dirs.map((node) => dirRow(node, groupId, base))}
+          {tree.files.map((path) => fileRow(path, groupId, base, true))}
         </ul>
       );
     }
     return (
       <ul className="file-list tree">
-        {dirRow(tree, groupId, 0, tree.path)}
+        {dirRow(tree, groupId, base, tree.path)}
       </ul>
     );
   };
