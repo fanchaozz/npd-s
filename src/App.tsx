@@ -7,7 +7,7 @@ import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icon
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import { openSearchInView } from "./editor";
+import { openGotoLine, openSearchInView } from "./editor";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
@@ -703,6 +703,15 @@ export default function App() {
         event.stopPropagation();
         setSettingsOpen((open) => !open);
         return;
+      }
+      if (key === "g" && activeId) {
+        const view = views.current.get(activeId);
+        if (view) {
+          event.preventDefault();
+          event.stopPropagation();
+          openGotoLine(view);
+          return;
+        }
       }
       if ((key === "r" || (key === "f" && !event.shiftKey)) && activeId) {
         const view = views.current.get(activeId);

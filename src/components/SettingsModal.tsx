@@ -402,6 +402,10 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                       <div className="shortcut-name">呼出替换</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>R</kbd></div>
                     </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">转到行</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>G</kbd></div>
+                    </div>
                     <div className="shortcut-card highlight">
                       <div className="shortcut-name">偏好设置</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>,</kbd></div>

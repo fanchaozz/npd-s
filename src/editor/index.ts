@@ -11,9 +11,10 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { VsCodeSearchPanel, openSearchInView } from "./searchPanel";
+import { gotoLine, openGotoLine } from "./gotoLine";
 import type { Highlight } from "../types";
 
-export { openSearchInView };
+export { openSearchInView, openGotoLine, gotoLine };
 
 const setHighlightEffect = StateEffect.define<DecorationSet>();
 
@@ -106,6 +107,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
           top: true,
           createPanel: (v) => new VsCodeSearchPanel(v),
         }),
+        gotoLine,
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ spellcheck: "false" }),
         keymap.of([
@@ -123,6 +125,14 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
             key: "Mod-r",
             run: (v) => {
               openSearchInView(v, true);
+              return true;
+            },
+            scope: "editor",
+          },
+          {
+            key: "Mod-g",
+            run: (v) => {
+              openGotoLine(v);
               return true;
             },
             scope: "editor",

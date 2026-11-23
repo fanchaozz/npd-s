@@ -1361,6 +1361,64 @@ kbd {
   user-select: none;
 }
 
+/* 转到行面板：与查找面板同一套骨架，单行输入 + 行数提示 */
+.goto-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.vs-goto-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.vs-goto-label svg {
+  opacity: 0.8;
+}
+
+.vs-goto-wrap {
+  width: 132px;
+}
+
+.vs-goto-input {
+  height: 30px;
+  padding: 0 10px;
+  font-family: var(--mono);
+  letter-spacing: 0.02em;
+}
+
+.vs-goto-hint {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.goto-actions {
+  margin-left: auto;
+}
+
+.goto-panel.invalid {
+  animation: goto-shake 0.18s ease;
+}
+
+.goto-panel.invalid .vs-goto-input {
+  border-color: var(--danger, #dc2626);
+}
+
+@keyframes goto-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
 .vs-actions-group {
   display: flex;
   align-items: center;
