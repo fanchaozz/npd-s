@@ -3,11 +3,13 @@ import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
-import { FileIcon, IconSave, IconSidebar } from "./components/Icons";
+import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icons";
+import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
+import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
 import type { AppData, Highlight, LanguageInfo, Tab } from "./types";
 
 const SIDEBAR_KEY = "npds.sidebar.open";
@@ -77,6 +79,12 @@ export default function App() {
   const [createRequest, setCreateRequest] = useState<{ token: number; path?: string }>({ token: 0 });
   const [osDrop, setOsDrop] = useState(false);
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const initial = loadSettings();
+    applySettings(initial);
+    return initial;
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const views = useRef(new Map<string, EditorView>());
   const boardGetters = useRef(new Map<string, () => string>());
@@ -90,6 +98,12 @@ export default function App() {
 
   const updateTab = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
+  }, []);
+
+  const handleSettingsChange = useCallback((next: UserSettings) => {
+    setSettings(next);
+    saveSettings(next);
+    applySettings(next);
   }, []);
 
   const requestHighlight = useCallback(
@@ -677,6 +691,12 @@ export default function App() {
         return;
       }
       const key = event.key.toLowerCase();
+      if (key === "," || event.key === "，") {
+        event.preventDefault();
+        event.stopPropagation();
+        setSettingsOpen((open) => !open);
+        return;
+      }
       if (key === "f") {
         if (!event.shiftKey) return;
         event.preventDefault();
@@ -766,6 +786,15 @@ export default function App() {
             <IconSave size={14} />
             <span>{activeTab?.kind === "untitled" ? "另存为" : "保存"}</span>
           </button>
+          <button
+            type="button"
+            className={`icon-button nav-toggle settings-btn${settingsOpen ? " active" : ""}`}
+            title="偏好设置 (Ctrl+,)"
+            aria-label="偏好设置"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <IconSettings size={15} />
+          </button>
         </div>
       </header>
 
@@ -828,6 +857,8 @@ export default function App() {
                   <li><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开文件</li>
                   <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存 / 另存为</li>
                   <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> 格式化文档</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>F</kbd> 查找与替换</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>,</kbd> 偏好设置（主题/字体/字号）</li>
                   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
                   <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
                 </ul>
@@ -945,6 +976,13 @@ export default function App() {
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
       )}
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        settings={settings}
+        onChange={handleSettingsChange}
+        onClose={() => setSettingsOpen(false)}
+      />
 
       {osDrop && (
         <div className="drop-overlay">

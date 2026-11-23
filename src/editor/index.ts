@@ -57,13 +57,13 @@ export function applyHighlight(view: EditorView, highlight: Highlight | null): v
 const baseTheme = EditorView.theme({
   "&": {
     height: "100%",
-    fontSize: "13.5px",
+    fontSize: "var(--font-editor-size, 15px)",
     backgroundColor: "var(--editor-bg)",
     color: "var(--text)",
   },
   ".cm-scroller": {
-    fontFamily: "var(--mono)",
-    lineHeight: "1.6",
+    fontFamily: "var(--font-editor-family, var(--mono))",
+    lineHeight: "1.65",
   },
   ".cm-content": { padding: "12px 0 40vh" },
   ".cm-gutters": {
