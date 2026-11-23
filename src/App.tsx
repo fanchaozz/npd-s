@@ -7,7 +7,7 @@ import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icon
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import { openReplaceInView } from "./editor";
+import { openSearchInView } from "./editor";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
@@ -492,18 +492,24 @@ export default function App() {
       if (!tab) return;
       window.clearTimeout(settleTimers.current.get(id));
       const timer = window.setTimeout(() => {
-        if (tab.docType === "board") {
+        const fresh = tabsRef.current.find((item) => item.id === id);
+        if (!fresh) return;
+        if (fresh.docType === "board") {
           updateTab(id, { text });
         } else {
-          requestHighlight(id, text, tab.path, tab.language);
+          requestHighlight(id, text, fresh.path, fresh.language);
         }
-        if (tab.kind === "untitled") {
-          void ipc.draftSave(id, tab.name, text, tab.language, tab.docType).catch(() => undefined);
+        // Undo back to the saved content must clear the unsaved marker, which is
+        // otherwise only ever set by onDirty.
+        const dirty = text !== fresh.savedText;
+        if (dirty !== fresh.dirty) updateTab(id, { dirty });
+        if (fresh.kind === "untitled") {
+          void ipc.draftSave(id, fresh.name, text, fresh.language, fresh.docType).catch(() => undefined);
         }
       }, 250);
       settleTimers.current.set(id, timer);
     },
-    [requestHighlight],
+    [requestHighlight, updateTab],
   );
 
   const openMenu = useCallback((event: React.MouseEvent, items: MenuItem[]) => {
@@ -698,15 +704,15 @@ export default function App() {
         setSettingsOpen((open) => !open);
         return;
       }
-      if (key === "r") {
-        if (activeId && views.current.has(activeId)) {
-          const view = views.current.get(activeId);
-          if (view) {
-            event.preventDefault();
-            event.stopPropagation();
-            openReplaceInView(view);
-            return;
-          }
+      if ((key === "r" || (key === "f" && !event.shiftKey)) && activeId) {
+        const view = views.current.get(activeId);
+        if (view) {
+          // Claim the key even when the panel is already visible; otherwise
+          // WebView2 falls back to its own native find bar.
+          event.preventDefault();
+          event.stopPropagation();
+          openSearchInView(view, key === "r");
+          return;
         }
       }
       if (key === "f") {

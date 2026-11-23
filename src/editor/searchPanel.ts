@@ -1,18 +1,63 @@
 import { EditorView, type Panel } from "@codemirror/view";
+import { CharCategory } from "@codemirror/state";
 import {
   SearchQuery,
-  setSearchQuery,
-  findNext,
-  findPrevious,
-  replaceNext,
-  replaceAll,
-  selectMatches,
-  closeSearchPanel,
-  openSearchPanel,
-  getSearchQuery,
   SearchCursor,
   RegExpCursor,
+  setSearchQuery,
+  getSearchQuery,
+  replaceNext,
+  replaceAll,
+  closeSearchPanel,
+  openSearchPanel,
 } from "@codemirror/search";
+
+interface Match {
+  from: number;
+  to: number;
+}
+
+function isWholeWord(view: EditorView, from: number, to: number): boolean {
+  const state = view.state;
+  const categorize = state.charCategorizer(from);
+  const before = from > 0 ? state.sliceDoc(from - 1, from) : "";
+  const after = to < state.doc.length ? state.sliceDoc(to, to + 1) : "";
+  return (
+    (before === "" || categorize(before) !== CharCategory.Word) &&
+    (after === "" || categorize(after) !== CharCategory.Word)
+  );
+}
+
+/** Every match of `query` inside [from, to) — used for scoped search and counting. */
+function collectMatches(view: EditorView, query: SearchQuery, from: number, to: number): Match[] {
+  const state = view.state;
+  const matches: Match[] = [];
+  const limit = 5000;
+
+  if (query.regexp) {
+    let cursor: RegExpCursor;
+    try {
+      cursor = new RegExpCursor(state.doc, query.search, { ignoreCase: !query.caseSensitive }, from, to);
+    } catch {
+      return matches;
+    }
+    while (!cursor.next().done) {
+      const { from: start, to: end } = cursor.value;
+      if (!query.wholeWord || isWholeWord(view, start, end)) matches.push({ from: start, to: end });
+      if (matches.length >= limit) break;
+    }
+    return matches;
+  }
+
+  const normalize = query.caseSensitive ? undefined : (value: string) => value.toLowerCase();
+  const cursor = new SearchCursor(state.doc, query.search, from, to, normalize);
+  while (!cursor.next().done) {
+    const { from: start, to: end } = cursor.value;
+    if (!query.wholeWord || isWholeWord(view, start, end)) matches.push({ from: start, to: end });
+    if (matches.length >= limit) break;
+  }
+  return matches;
+}
 
 export class VsCodeSearchPanel implements Panel {
   readonly dom: HTMLElement;
@@ -23,37 +68,37 @@ export class VsCodeSearchPanel implements Panel {
   private readonly caseBtn: HTMLButtonElement;
   private readonly wordBtn: HTMLButtonElement;
   private readonly regexBtn: HTMLButtonElement;
+  private readonly scopeBtn: HTMLButtonElement;
   private readonly countLabel: HTMLElement;
 
   private isReplaceOpen = false;
+  /** Range captured by "在选区内查找"; null means search the whole document. */
+  private scope: Match | null = null;
   private query: SearchQuery;
 
   constructor(readonly view: EditorView) {
     this.query = getSearchQuery(view.state);
 
-    // 容器
     this.dom = document.createElement("div");
     this.dom.className = "vscode-search-panel";
     this.dom.setAttribute("role", "search");
     this.dom.onkeydown = (e) => this.onKeyDown(e);
 
-    // 折叠/展开小箭头 (>)
+    // 折叠/展开箭头
     this.toggleBtn = document.createElement("button");
     this.toggleBtn.type = "button";
     this.toggleBtn.className = "vs-icon-btn vs-toggle-btn";
-    this.toggleBtn.title = "切换替换 (Ctrl+R)";
-    this.toggleBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+    this.toggleBtn.title = "切换替换栏 (Ctrl+R)";
+    this.toggleBtn.innerHTML = this.chevronIcon(false);
     this.toggleBtn.onclick = () => this.setReplaceOpen(!this.isReplaceOpen);
 
-    // 主体部分
     const mainCol = document.createElement("div");
     mainCol.className = "vs-search-main";
 
-    // 查找行
+    // ---------- 查找行 ----------
     const findRow = document.createElement("div");
     findRow.className = "vs-search-row";
 
-    // 查找输入框包裹器（内嵌 Aa, \b, .*）
     const searchWrap = document.createElement("div");
     searchWrap.className = "vs-input-wrap vs-search-wrap";
 
@@ -72,13 +117,11 @@ export class VsCodeSearchPanel implements Panel {
       this.caseBtn.classList.toggle("active");
       this.commit();
     });
-
     this.wordBtn = this.createModifierBtn("ab", "全字匹配 (Alt+W)", this.query.wholeWord, () => {
       this.wordBtn.classList.toggle("active");
       this.commit();
     });
-
-    this.regexBtn = this.createModifierBtn(".*", "正则表达式 (Alt+R)", this.query.regexp, () => {
+    this.regexBtn = this.createModifierBtn(".*", "使用正则表达式 (Alt+R)", this.query.regexp, () => {
       this.regexBtn.classList.toggle("active");
       this.commit();
     });
@@ -86,43 +129,43 @@ export class VsCodeSearchPanel implements Panel {
     searchModifiers.append(this.caseBtn, this.wordBtn, this.regexBtn);
     searchWrap.append(this.searchInput, searchModifiers);
 
-    // 匹配计数
     this.countLabel = document.createElement("span");
     this.countLabel.className = "vs-count-label";
     this.countLabel.textContent = "";
 
-    // 查找操作按钮组：上一个、下一个、选择全部、关闭
     const findActions = document.createElement("div");
     findActions.className = "vs-actions-group";
 
     const prevBtn = this.createActionBtn(
       `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>`,
       "上一个匹配 (Shift+Enter)",
-      () => findPrevious(this.view)
+      () => this.step(-1),
     );
 
     const nextBtn = this.createActionBtn(
       `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
       "下一个匹配 (Enter)",
-      () => findNext(this.view)
+      () => this.step(1),
     );
 
-    const selectBtn = this.createActionBtn(
-      `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="3" y1="6" y2="6"/><line x1="21" x2="3" y1="12" y2="12"/><line x1="21" x2="3" y1="18" y2="18"/></svg>`,
-      "选择全部匹配",
-      () => selectMatches(this.view)
+    // 与 VS Code 一致的「在选区内查找」
+    this.scopeBtn = this.createActionBtn(
+      `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 9h8M8 13h5"/></svg>`,
+      "在选区内查找",
+      () => this.toggleScope(),
     );
+    this.scopeBtn.classList.add("vs-scope-btn");
 
     const closeBtn = this.createActionBtn(
       `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
       "关闭 (Esc)",
-      () => closeSearchPanel(this.view)
+      () => closeSearchPanel(this.view),
     );
 
-    findActions.append(prevBtn, nextBtn, selectBtn, closeBtn);
+    findActions.append(prevBtn, nextBtn, this.scopeBtn, closeBtn);
     findRow.append(searchWrap, this.countLabel, findActions);
 
-    // 替换行（默认折叠）
+    // ---------- 替换行 ----------
     this.replaceRow = document.createElement("div");
     this.replaceRow.className = "vs-search-row vs-replace-row";
     this.replaceRow.style.display = "none";
@@ -137,7 +180,6 @@ export class VsCodeSearchPanel implements Panel {
     this.replaceInput.value = this.query.replace;
     this.replaceInput.oninput = () => this.commit();
     this.replaceInput.onchange = () => this.commit();
-
     replaceWrap.append(this.replaceInput);
 
     const replaceActions = document.createElement("div");
@@ -146,14 +188,14 @@ export class VsCodeSearchPanel implements Panel {
     const replaceBtn = document.createElement("button");
     replaceBtn.type = "button";
     replaceBtn.className = "vs-text-btn";
-    replaceBtn.title = "替换下一个 (Enter)";
+    replaceBtn.title = "替换 (Enter)";
     replaceBtn.textContent = "替换";
     replaceBtn.onclick = () => replaceNext(this.view);
 
     const replaceAllBtn = document.createElement("button");
     replaceAllBtn.type = "button";
     replaceAllBtn.className = "vs-text-btn";
-    replaceAllBtn.title = "替换所有匹配 (Ctrl+Alt+Enter)";
+    replaceAllBtn.title = "全部替换 (Ctrl+Alt+Enter)";
     replaceAllBtn.textContent = "全部替换";
     replaceAllBtn.onclick = () => replaceAll(this.view);
 
@@ -163,7 +205,14 @@ export class VsCodeSearchPanel implements Panel {
     mainCol.append(findRow, this.replaceRow);
     this.dom.append(this.toggleBtn, mainCol);
 
+    this.syncScopeButton();
     this.updateCount();
+  }
+
+  private chevronIcon(expanded: boolean): string {
+    return expanded
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
+      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
   }
 
   private createModifierBtn(text: string, title: string, active: boolean, onClick: () => void): HTMLButtonElement {
@@ -190,9 +239,7 @@ export class VsCodeSearchPanel implements Panel {
     this.isReplaceOpen = open;
     this.replaceRow.style.display = open ? "flex" : "none";
     this.toggleBtn.classList.toggle("expanded", open);
-    this.toggleBtn.innerHTML = open
-      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
-      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+    this.toggleBtn.innerHTML = this.chevronIcon(open);
 
     if (open && focusReplace) {
       setTimeout(() => {
@@ -200,6 +247,28 @@ export class VsCodeSearchPanel implements Panel {
         this.replaceInput.select();
       }, 50);
     }
+  }
+
+  private toggleScope(): void {
+    if (this.scope) {
+      this.scope = null;
+    } else {
+      const range = this.view.state.selection.main;
+      if (range.empty) return;
+      this.scope = { from: range.from, to: range.to };
+    }
+    this.syncScopeButton();
+    this.updateCount();
+    this.searchInput.focus();
+  }
+
+  private syncScopeButton(): void {
+    const selected = !this.view.state.selection.main.empty;
+    this.scopeBtn.classList.toggle("active", this.scope !== null);
+    this.scopeBtn.classList.toggle("inactive", this.scope === null && !selected);
+    this.scopeBtn.title = this.scope
+      ? "在选区内查找（已启用，点击恢复全文档）"
+      : "在选区内查找";
   }
 
   private commit(): void {
@@ -217,6 +286,33 @@ export class VsCodeSearchPanel implements Panel {
     this.updateCount();
   }
 
+  private currentMatches(): Match[] {
+    const from = this.scope ? this.scope.from : 0;
+    const to = this.scope ? this.scope.to : this.view.state.doc.length;
+    return collectMatches(this.view, getSearchQuery(this.view.state), from, to);
+  }
+
+  /** Moves the editor selection to the next (1) or previous (-1) match. */
+  private step(direction: 1 | -1): void {
+    const matches = this.currentMatches();
+    if (matches.length === 0) return;
+
+    const selection = this.view.state.selection.main;
+    const anchor = direction > 0 ? (selection.empty ? selection.from : selection.to) : selection.from;
+
+    const target =
+      direction > 0
+        ? matches.find((match) => match.from >= anchor) ?? matches[0]
+        : [...matches].reverse().find((match) => match.to <= anchor) ?? matches[matches.length - 1];
+
+    this.view.dispatch({
+      selection: { anchor: target.from, head: target.to },
+      scrollIntoView: true,
+      userEvent: "select.search",
+    });
+    this.searchInput.focus();
+  }
+
   private updateCount(): void {
     const text = this.searchInput.value;
     if (!text) {
@@ -224,91 +320,76 @@ export class VsCodeSearchPanel implements Panel {
       return;
     }
 
-    try {
-      let count = 0;
-      const doc = this.view.state.doc;
-      if (this.query.regexp) {
-        try {
-          new RegExp(text, this.query.caseSensitive ? "g" : "gi");
-          const cursor = new RegExpCursor(doc, text, { ignoreCase: !this.query.caseSensitive });
-          while (!cursor.next().done) {
-            count += 1;
-            if (count > 999) break;
-          }
-        } catch {
-          this.countLabel.textContent = "正则错误";
-          return;
-        }
-      } else {
-        const cursor = new SearchCursor(doc, text, 0, doc.length, (str) =>
-          this.query.caseSensitive ? str : str.toLowerCase()
-        );
-        while (!cursor.next().done) {
-          count += 1;
-          if (count > 999) break;
-        }
+    const query = getSearchQuery(this.view.state);
+    if (query.regexp) {
+      try {
+        new RegExp(text);
+      } catch {
+        this.countLabel.textContent = "正则有误";
+        this.countLabel.style.color = "var(--danger)";
+        return;
       }
+    }
 
-      if (count === 0) {
-        this.countLabel.textContent = "无结果";
-        this.countLabel.style.color = "var(--text-faint)";
-      } else {
-        this.countLabel.textContent = count > 999 ? "999+ 处" : `共 ${count} 处`;
-        this.countLabel.style.color = "var(--text-dim)";
-      }
-    } catch {
-      this.countLabel.textContent = "";
+    const total = this.currentMatches().length;
+    if (total === 0) {
+      this.countLabel.textContent = "无结果";
+      this.countLabel.style.color = "var(--text-faint)";
+    } else {
+      this.countLabel.textContent = total >= 5000 ? "5000+ 处" : `共 ${total} 处`;
+      this.countLabel.style.color = "var(--text-dim)";
     }
   }
 
   private onKeyDown(e: KeyboardEvent): void {
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       closeSearchPanel(this.view);
       this.view.focus();
       return;
     }
 
-    // Ctrl+R 切换替换行
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+    // Ctrl+R 展开/收起替换行
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "r") {
       e.preventDefault();
       e.stopPropagation();
       this.setReplaceOpen(!this.isReplaceOpen, true);
       return;
     }
 
-    // 快捷键 Alt+C, Alt+W, Alt+R
-    if (e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === "c") {
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      const key = e.key.toLowerCase();
+      if (key === "c") {
         e.preventDefault();
         this.caseBtn.click();
         return;
       }
-      if (k === "w") {
+      if (key === "w") {
         e.preventDefault();
         this.wordBtn.click();
         return;
       }
-      if (k === "r") {
+      if (key === "r") {
         e.preventDefault();
         this.regexBtn.click();
         return;
       }
+      if (key === "l") {
+        e.preventDefault();
+        this.toggleScope();
+        return;
+      }
     }
 
-    // 回车逻辑
     if (e.key === "Enter") {
       if (e.target === this.searchInput) {
         e.preventDefault();
-        (e.shiftKey ? findPrevious : findNext)(this.view);
+        this.step(e.shiftKey ? -1 : 1);
       } else if (e.target === this.replaceInput) {
         e.preventDefault();
-        if ((e.ctrlKey || e.metaKey) && e.altKey) {
-          replaceAll(this.view);
-        } else {
-          replaceNext(this.view);
-        }
+        if ((e.ctrlKey || e.metaKey) && e.altKey) replaceAll(this.view);
+        else replaceNext(this.view);
       }
     }
   }
@@ -329,6 +410,7 @@ export class VsCodeSearchPanel implements Panel {
       this.regexBtn.classList.toggle("active", current.regexp);
       this.updateCount();
     }
+    this.syncScopeButton();
   }
 
   get pos(): number {
@@ -340,20 +422,27 @@ export class VsCodeSearchPanel implements Panel {
   }
 }
 
-/** 呼出替换面板并聚焦在替换输入框 */
-export function openReplaceInView(view: EditorView): void {
+/** 呼出查找面板；`withReplace` 为真时同时展开替换行并聚焦。 */
+export function openSearchInView(view: EditorView, withReplace = false): void {
   openSearchPanel(view);
-  const panel = view.dom.querySelector(".vscode-search-panel");
-  if (panel) {
-    const toggle = panel.querySelector(".vs-toggle-btn") as HTMLButtonElement | null;
+  const panel = view.dom.querySelector(".vscode-search-panel") as HTMLElement | null;
+  if (!panel) return;
+
+  if (withReplace) {
     const replaceRow = panel.querySelector(".vs-replace-row") as HTMLElement | null;
-    if (replaceRow && replaceRow.style.display === "none") {
-      toggle?.click();
-    }
+    const toggle = panel.querySelector(".vs-toggle-btn") as HTMLButtonElement | null;
+    if (replaceRow && replaceRow.style.display === "none") toggle?.click();
     const replaceInput = panel.querySelector(".vs-replace-input") as HTMLInputElement | null;
     setTimeout(() => {
       replaceInput?.focus();
       replaceInput?.select();
     }, 50);
+    return;
   }
+
+  const searchInput = panel.querySelector(".vs-search-input") as HTMLInputElement | null;
+  setTimeout(() => {
+    searchInput?.focus();
+    searchInput?.select();
+  }, 20);
 }

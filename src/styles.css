@@ -1241,7 +1241,8 @@ kbd {
   color: var(--text) !important;
   border-bottom: 1px solid var(--border) !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
-  z-index: 20;
+  /* CodeMirror 的基座主题是 z-index: 300，会盖住设置弹窗(100)与右键菜单(40) */
+  z-index: 5 !important;
 }
 
 .cm-panels-top {
@@ -1405,6 +1406,16 @@ kbd {
 .vs-text-btn:active {
   background: var(--bg-active);
   transform: translateY(1px);
+}
+
+.vs-scope-btn.inactive {
+  opacity: 0.45;
+}
+
+.vs-scope-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
 }
 
 /* ==========================================================================

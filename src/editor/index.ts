@@ -10,10 +10,10 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import { VsCodeSearchPanel, openReplaceInView } from "./searchPanel";
+import { VsCodeSearchPanel, openSearchInView } from "./searchPanel";
 import type { Highlight } from "../types";
 
-export { openReplaceInView };
+export { openSearchInView };
 
 const setHighlightEffect = StateEffect.define<DecorationSet>();
 
@@ -110,9 +110,19 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         EditorView.contentAttributes.of({ spellcheck: "false" }),
         keymap.of([
           {
+            key: "Mod-f",
+            run: (v) => {
+              // Always reports handled: otherwise the WebView2 native find bar opens
+              // when the panel is already visible.
+              openSearchInView(v);
+              return true;
+            },
+            scope: "editor",
+          },
+          {
             key: "Mod-r",
             run: (v) => {
-              openReplaceInView(v);
+              openSearchInView(v, true);
               return true;
             },
             scope: "editor",
