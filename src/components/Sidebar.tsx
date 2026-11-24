@@ -7,6 +7,7 @@ import {
   IconFolderOpen,
   IconFolderOpenAction,
   IconList,
+  IconPin,
   IconPlus,
   IconTree,
 } from "./Icons";
@@ -26,6 +27,7 @@ interface SidebarProps {
   onAddToGroup: (id: string, path: string) => void;
   onRemoveFromGroup: (id: string, path: string) => void;
   onForgetRecent: (path: string) => void;
+  onTogglePin: (path: string, pinned: boolean) => void;
   onRequestCreateGroup: (path?: string) => void;
   onCopyPath: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
@@ -139,6 +141,9 @@ export function Sidebar(props: SidebarProps) {
   const [renameDraft, setRenameDraft] = useState("");
   const [draftPath, setDraftPath] = useState<string | undefined>(undefined);
   const fileDrag = useFileDrag((path, groupId) => props.onAddToGroup(groupId, path));
+  const pinnedPaths = new Set(
+    data.recents.filter((entry) => entry.pinned).map((entry) => entry.path.toLowerCase()),
+  );
 
   useEffect(() => {
     if (props.createRequest.token === 0) return;
@@ -182,7 +187,13 @@ export function Sidebar(props: SidebarProps) {
     { label: "", separator: true },
     ...(groupId
       ? [{ label: "从分组移除", onClick: () => props.onRemoveFromGroup(groupId, path) }]
-      : [{ label: "从近期文件移除", onClick: () => props.onForgetRecent(path) }]),
+      : [
+          {
+            label: pinnedPaths.has(path.toLowerCase()) ? "取消置顶" : "在近期文件中置顶",
+            onClick: () => props.onTogglePin(path, !pinnedPaths.has(path.toLowerCase())),
+          },
+          { label: "从近期文件移除", onClick: () => props.onForgetRecent(path) },
+        ]),
   ];
 
   // 缩进网格：每层 18px；行首 6px；目录 chevron 宽 14px + 间距 6px = 20px 占位。
@@ -211,6 +222,11 @@ export function Sidebar(props: SidebarProps) {
           <span className="file-icon-wrap">
             <FileIcon path={path} size={14} />
           </span>
+          {!groupId && pinnedPaths.has(path.toLowerCase()) && (
+            <span className="pin-badge" title="已置顶" aria-label="已置顶">
+              <IconPin size={11} />
+            </span>
+          )}
           <span className="file-name" title={path}>
             {baseName(path)}
           </span>

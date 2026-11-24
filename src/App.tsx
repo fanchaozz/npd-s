@@ -46,15 +46,11 @@ function compactDir(path: string | null): string {
   return `…${sep}${parts.slice(-2).join(sep)}`;
 }
 
-function getDisplayLanguage(tab: Tab): string {
+function getDisplayLanguage(tab: Tab, known: LanguageInfo[]): string {
   if (tab.docType === "board") return "画板";
-  if (tab.highlight?.language && tab.highlight.language !== "-" && tab.highlight.language !== "plaintext") {
-    return tab.highlight.language;
-  }
-  const lower = tab.name.toLowerCase();
-  if (lower.endsWith(".log")) return "日志";
-  if (lower.endsWith(".txt")) return "纯文本";
-  return "纯文本";
+  const id = tab.highlight?.language;
+  if (!id || id === "-" || id === "plaintext") return "纯文本";
+  return known.find((item) => item.id === id)?.name ?? id;
 }
 
 function suggestedName(tab: Tab): string {
@@ -1196,6 +1192,7 @@ export default function App() {
                 onAddToGroup={(id, path) => applyData(ipc.addToGroup(id, path))}
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
+                onTogglePin={(path, pinned) => applyData(ipc.setPinned(path, pinned))}
                 onCopyPath={(path) => void copyPath(path)}
                 onRevealInExplorer={(path) => void revealInExplorer(path)}
                 onRequestCreateGroup={(path) => {
@@ -1332,6 +1329,8 @@ export default function App() {
                     active={tab.id === activeId}
                     highlight={tab.highlight}
                     initialCursor={cursors[tab.id]}
+                    lineWrapping={settings.lineWrapping}
+                    tabSize={settings.tabSize}
                     onMount={(id, view) => views.current.set(id, view)}
                     onDirty={onDirty}
                     onSettledText={onSettledText}
@@ -1403,7 +1402,7 @@ export default function App() {
               {activeTab && (
                 <>
                   <span className="status-badge status-lang">
-                    {getDisplayLanguage(activeTab)}
+                    {getDisplayLanguage(activeTab, languages)}
                   </span>
                   <button
                     type="button"

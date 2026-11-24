@@ -192,6 +192,7 @@ fn resolve(path: &str, language: Option<&str>, text: &str) -> Resolved {
         "plaintext" => Resolved::Plain,
         "jsp" => Resolved::Special("jsp"),
         "markdown" => Resolved::Special("markdown"),
+        "log" => Resolved::Special("log"),
         other => registry()
             .iter()
             .find(|s| s.id == other)
@@ -212,6 +213,7 @@ fn resolve(path: &str, language: Option<&str>, text: &str) -> Resolved {
     match ext.as_str() {
         "jsp" => Resolved::Special("jsp"),
         "md" | "markdown" => Resolved::Special("markdown"),
+        "log" => Resolved::Special("log"),
         _ => match detect(path) {
             Some(spec) => Resolved::Spec(spec),
             None => match sniff(text) {
@@ -367,6 +369,90 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     }
 }
 
+/// 日志级别关键字。按“整词”匹配，避免把 `INFORMATION` 当成 INFO。
+const LOG_LEVELS: [(&str, &str); 6] = [
+    ("ERROR", "log.error"),
+    ("FATAL", "log.error"),
+    ("WARN", "log.warn"),
+    ("INFO", "log.info"),
+    ("DEBUG", "log.debug"),
+    ("TRACE", "log.trace"),
+];
+
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// 日志文件不走语法解析：逐行找级别关键字与行首时间戳，给出可着色的 span。
+fn highlight_log(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
+    let mut offset = 0usize;
+    for line in src.split_inclusive('\n') {
+        let bytes = line.as_bytes();
+
+        // 行首时间戳：`2026-11-24 09:46:20.845`
+        let stamp_len = timestamp_len(bytes);
+        if stamp_len > 0 {
+            let id = names.id("log.time");
+            out.push((offset as u32, (offset + stamp_len) as u32, id, 1 << 32));
+        }
+
+        // 级别大小写混用（`[INFO]` / `[info]`），统一转大写后按同字节偏移匹配。
+        let upper = line.to_ascii_uppercase();
+        for (word, capture) in LOG_LEVELS {
+            let mut from = 0usize;
+            while let Some(found) = upper[from..].find(word) {
+                let start = from + found;
+                let end = start + word.len();
+                let before_ok = start == 0 || !is_word_byte(bytes[start - 1]);
+                let after_ok = end >= bytes.len() || !is_word_byte(bytes[end]);
+                if before_ok && after_ok {
+                    let id = names.id(capture);
+                    out.push(((offset + start) as u32, (offset + end) as u32, id, 2 << 32));
+                }
+                if end >= upper.len() {
+                    break;
+                }
+                from = end;
+            }
+        }
+
+        offset += line.len();
+    }
+}
+
+/// 行首形如 `YYYY-MM-DD HH:MM:SS` 时返回时间戳字节长度（含可选的 `.毫秒`）。
+fn timestamp_len(bytes: &[u8]) -> usize {
+    let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    let sep = |i: usize, c: u8| bytes.get(i) == Some(&c);
+    let shaped = (0..4).all(digit)
+        && sep(4, b'-')
+        && digit(5)
+        && digit(6)
+        && sep(7, b'-')
+        && digit(8)
+        && digit(9)
+        && (sep(10, b' ') || sep(10, b'T'))
+        && digit(11)
+        && digit(12)
+        && sep(13, b':')
+        && digit(14)
+        && digit(15)
+        && sep(16, b':')
+        && digit(17)
+        && digit(18);
+    if !shaped {
+        return 0;
+    }
+    let mut len = 19;
+    if sep(19, b'.') || sep(19, b',') {
+        len = 20;
+        while digit(len) {
+            len += 1;
+        }
+    }
+    len
+}
+
 fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     let block: Language = tree_sitter_md::LANGUAGE.into();
     let inline: Language = tree_sitter_md::INLINE_LANGUAGE.into();
@@ -519,6 +605,11 @@ pub fn languages() -> Vec<LanguageInfo> {
             name: "Markdown".to_string(),
             extensions: vec!["md".to_string(), "markdown".to_string()],
         },
+        LanguageInfo {
+            id: "log".to_string(),
+            name: "日志".to_string(),
+            extensions: vec!["log".to_string()],
+        },
     ];
     list.extend(registry().iter().map(|spec| LanguageInfo {
         id: spec.id.to_string(),
@@ -548,9 +639,21 @@ pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
             highlight_markdown(text, &mut names, &mut spans);
             "markdown"
         }
+        Resolved::Special("log") => {
+            highlight_log(text, &mut names, &mut spans);
+            "log"
+        }
         Resolved::Special(_) => return empty("plaintext", None),
         Resolved::Spec(spec) => {
-            run_spec(spec, text, &mut names, &mut spans);
+            // Maven/Spring 的 `@project.version@` 在 YAML 里是非法 token（`@` 是保留字符），
+            // 一个占位符就会让整段解析失败、后续行全部失去高亮。按等长空格屏蔽后再解析，
+            // 字节偏移不变，着色仍落在原文上。
+            if spec.id == "yaml" && text.contains('@') {
+                let masked = text.replace('@', " ");
+                run_spec(spec, &masked, &mut names, &mut spans);
+            } else {
+                run_spec(spec, text, &mut names, &mut spans);
+            }
             spec.id
         }
     };

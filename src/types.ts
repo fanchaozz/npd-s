@@ -25,6 +25,7 @@ export interface RecentEntry {
   path: string;
   name: string;
   opened_at: number;
+  pinned: boolean;
 }
 
 export interface Group {

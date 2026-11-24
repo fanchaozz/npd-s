@@ -115,3 +115,34 @@ fn session_is_persisted_and_restored() {
     assert_eq!(reopened.get_session(), Some(session));
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn pinned_recents_stay_on_top() {
+    let path = temp_path("pinned");
+    let mut store = Store::open(path.clone());
+    store.record_open("C:/a/one.java").unwrap();
+    store.record_open("C:/a/two.java").unwrap();
+    store.set_pinned("C:/a/one.java", true).unwrap();
+
+    // 置顶项排在最前，即使它更早打开
+    assert_eq!(store.data().recents[0].path, "C:/a/one.java");
+    assert!(store.data().recents[0].pinned);
+
+    // 再次打开别的文件不会把置顶项挤下去
+    store.record_open("C:/a/three.java").unwrap();
+    assert_eq!(store.data().recents[0].path, "C:/a/one.java");
+
+    // 重新打开置顶文件后仍保持置顶
+    store.record_open("C:/a/one.java").unwrap();
+    assert_eq!(store.data().recents[0].path, "C:/a/one.java");
+    assert!(store.data().recents[0].pinned);
+
+    let reopened = Store::open(path.clone());
+    assert!(reopened.data().recents[0].pinned);
+
+    let mut store = reopened;
+    store.set_pinned("C:/a/one.java", false).unwrap();
+    assert_eq!(store.data().recents[0].path, "C:/a/one.java"); // 刚打开过，自然在最前
+    assert!(!store.data().recents[0].pinned);
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}

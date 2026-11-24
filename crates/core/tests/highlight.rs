@@ -223,3 +223,47 @@ fn sql_tokens_get_expected_captures() {
     assert!(captures.iter().any(|c| c.starts_with("string")), "{captures:?}");
     assert!(captures.iter().any(|c| c.starts_with("comment")), "{captures:?}");
 }
+
+#[test]
+fn log_files_get_level_and_timestamp_spans() {
+    let text = "2026-11-24 09:46:20.845 [info] Using Cloud Code URL\n\
+                2026-11-24 09:52:38.530 [info] WARNING_NOT_A_LEVEL happened\n\
+                2026-11-24 09:52:39.001 [error] Connection failed\n\
+                2026-11-24 09:52:40.002 [warn] Extension host restarting\n\
+                no timestamp here DEBUG trace\n";
+    let h = highlight::highlight("app.log", text, None);
+    assert_eq!(h.language, "log");
+
+    let mut found: Vec<(String, String)> = Vec::new();
+    for i in (0..h.spans.len()).step_by(3) {
+        let name = h.captures[h.spans[i + 2] as usize].clone();
+        let slice: String = text
+            .chars()
+            .skip(h.spans[i] as usize)
+            .take((h.spans[i + 1] - h.spans[i]) as usize)
+            .collect();
+        found.push((name, slice));
+    }
+
+    assert!(found.iter().any(|(n, t)| n == "log.time" && t == "2026-11-24 09:46:20.845"));
+    assert!(found.iter().any(|(n, t)| n == "log.error" && t == "error"));
+    assert!(found.iter().any(|(n, t)| n == "log.warn" && t == "warn"));
+    assert!(found.iter().any(|(n, t)| n == "log.debug" && t == "DEBUG"));
+    // 整词匹配：WARNING 里不应再单独特判出 WARN
+    assert!(!found.iter().any(|(_, t)| t == "WARN"));
+    let _ = std::fs::metadata(".");
+}
+
+#[test]
+fn yaml_placeholders_do_not_break_the_rest_of_the_file() {
+    let text = "kingdon:\n  version: @project.version@\n  ports:\n    - 8080\n  enabled: true\n";
+    let h = highlight::highlight("application.yml", text, None);
+    assert_eq!(h.language, "yaml");
+    let mut captures: Vec<&str> = Vec::new();
+    for i in (0..h.spans.len()).step_by(3) {
+        captures.push(h.captures[h.spans[i + 2] as usize].as_str());
+    }
+    // 占位符之后的数字与布尔值仍然被识别
+    assert!(captures.contains(&"number"), "{captures:?}");
+    assert!(captures.contains(&"boolean"), "{captures:?}");
+}

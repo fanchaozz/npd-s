@@ -372,6 +372,42 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                   </div>
                 </div>
 
+                {/* 编辑行为卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">编辑行为</div>
+                    <div className="settings-card-subtitle">自动换行与缩进宽度，改动对已打开的标签即时生效</div>
+                  </div>
+
+                  <div className="modern-form-row">
+                    <label className="settings-toggle-label">
+                      <input
+                        type="checkbox"
+                        className="modern-checkbox"
+                        checked={settings.lineWrapping}
+                        onChange={(e) => update({ lineWrapping: e.target.checked })}
+                      />
+                      <span>自动换行（长行折行显示，关闭后改为水平滚动）</span>
+                    </label>
+                  </div>
+
+                  <div className="modern-form-row">
+                    <span className="stepper-label">制表符宽度：</span>
+                    <div className="segmented-control">
+                      {[2, 4].map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          className={`segmented-item${settings.tabSize === size ? " active" : ""}`}
+                          onClick={() => update({ tabSize: size })}
+                        >
+                          {size} 空格
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 {/* 实时效果预览窗 */}
                 <div className="settings-card">
                   <div className="settings-card-header">

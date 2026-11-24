@@ -42,6 +42,9 @@
   --tok-property: #1a6fb5;
   --tok-tag: #c0392b;
   --tok-operator: #5f6773;
+  --tok-log-error: #dc2626;
+  --tok-log-warn: #b45309;
+  --tok-log-info: #1d4ed8;
 
   --font-ui-size: 14px;
   --font-editor-size: 15px;
@@ -94,6 +97,9 @@
     --tok-property: #7fb2e5;
     --tok-tag: #e06c75;
     --tok-operator: #98a1af;
+    --tok-log-error: #f87171;
+    --tok-log-warn: #fbbf24;
+    --tok-log-info: #60a5fa;
 
     color-scheme: dark;
   }
@@ -142,6 +148,9 @@
   --tok-property: #7fb2e5;
   --tok-tag: #e06c75;
   --tok-operator: #98a1af;
+  --tok-log-error: #f87171;
+  --tok-log-warn: #fbbf24;
+  --tok-log-info: #60a5fa;
 
   color-scheme: dark;
 }
@@ -553,6 +562,15 @@ input {
   position: relative;
   transition: background-color 0.1s ease, color 0.1s ease;
 }
+.pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  opacity: 0.85;
+  flex: 0 0 auto;
+}
+
 .file-row:hover {
   background-color: var(--bg-hover);
   color: var(--text);
@@ -1208,6 +1226,28 @@ kbd {
 .ts-comment {
   color: var(--tok-comment);
   font-style: italic;
+}
+
+/* 日志分级：错误/警告/信息/调试各一色，时间戳淡显 */
+.ts-log-error {
+  color: var(--tok-log-error);
+  font-weight: 600;
+}
+.ts-log-warn {
+  color: var(--tok-log-warn);
+  font-weight: 600;
+}
+.ts-log-info {
+  color: var(--tok-log-info);
+}
+.ts-log-debug {
+  color: var(--tok-comment);
+}
+.ts-log-trace {
+  color: var(--text-faint);
+}
+.ts-log-time {
+  color: var(--text-faint);
 }
 .ts-keyword,
 .ts-storage,

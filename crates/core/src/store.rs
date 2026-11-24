@@ -11,6 +11,9 @@ pub struct RecentEntry {
     pub path: String,
     pub name: String,
     pub opened_at: u64,
+    /// 置顶后的条目无关打开时间，恒排在近期列表最前。
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -72,6 +75,11 @@ fn file_name_of(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
+/// 置顶优先，组内按最近打开时间倒序。
+fn sort_recents(list: &mut [RecentEntry]) {
+    list.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.opened_at.cmp(&a.opened_at)));
+}
+
 impl Store {
     /// Loads state, moving an unreadable file aside instead of failing to start.
     pub fn open(path: PathBuf) -> Store {
@@ -101,6 +109,13 @@ impl Store {
 
     pub fn record_open(&mut self, path: &str) -> Result<(), String> {
         let name = file_name_of(path);
+        let pinned = self
+            .data
+            .recents
+            .iter()
+            .find(|r| r.path.eq_ignore_ascii_case(path))
+            .map(|r| r.pinned)
+            .unwrap_or(false);
         self.data.recents.retain(|r| !r.path.eq_ignore_ascii_case(path));
         self.data.recents.insert(
             0,
@@ -108,9 +123,23 @@ impl Store {
                 path: path.to_string(),
                 name,
                 opened_at: now_ms(),
+                pinned,
             },
         );
+        sort_recents(&mut self.data.recents);
         self.data.recents.truncate(MAX_RECENTS);
+        self.persist()
+    }
+
+    pub fn set_pinned(&mut self, path: &str, pinned: bool) -> Result<(), String> {
+        let entry = self
+            .data
+            .recents
+            .iter_mut()
+            .find(|r| r.path.eq_ignore_ascii_case(path))
+            .ok_or_else(|| "该文件不在近期列表中".to_string())?;
+        entry.pinned = pinned;
+        sort_recents(&mut self.data.recents);
         self.persist()
     }
 

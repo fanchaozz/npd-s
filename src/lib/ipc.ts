@@ -111,6 +111,11 @@ export async function forgetRecent(path: string): Promise<AppData> {
   return internals ? call<AppData>("forget_recent", { path }) : (await mock()).mockForgetRecent(path);
 }
 
+export async function setPinned(path: string, pinned: boolean): Promise<AppData> {
+  if (!internals) return (await mock()).mockSetPinned(path, pinned);
+  return call<AppData>("set_pinned", { path, pinned });
+}
+
 export async function createGroup(name: string, path?: string): Promise<AppData> {
   return internals
     ? call<AppData>("create_group", { name, path: path ?? null })

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { EditorView } from "@codemirror/view";
-import { applyHighlight, createEditor, type CursorInfo } from "../editor";
+import { applyHighlight, createEditor, reconfigureEditor, type CursorInfo } from "../editor";
 import type { Highlight, Tab } from "../types";
 
 interface EditorHostProps {
@@ -8,6 +8,8 @@ interface EditorHostProps {
   active: boolean;
   highlight: Highlight | null;
   initialCursor?: { line: number; col: number };
+  lineWrapping: boolean;
+  tabSize: number;
   onMount: (id: string, view: EditorView) => void;
   onDirty: (id: string) => void;
   onSettledText: (id: string, text: string) => void;
@@ -19,6 +21,8 @@ export function EditorHost({
   active,
   highlight,
   initialCursor,
+  lineWrapping,
+  tabSize,
   onMount,
   onDirty,
   onSettledText,
@@ -33,11 +37,16 @@ export function EditorHost({
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const view = createEditor(host, initialText.current, {
-      onChange: () => hooks.current.onDirty(hooks.current.id),
-      onSettledText: (text) => hooks.current.onSettledText(hooks.current.id, text),
-      onCursorChange: (cursor) => hooks.current.onCursorChange?.(hooks.current.id, cursor),
-    });
+    const view = createEditor(
+      host,
+      initialText.current,
+      {
+        onChange: () => hooks.current.onDirty(hooks.current.id),
+        onSettledText: (text) => hooks.current.onSettledText(hooks.current.id, text),
+        onCursorChange: (cursor) => hooks.current.onCursorChange?.(hooks.current.id, cursor),
+      },
+      { lineWrapping, tabSize },
+    );
     viewRef.current = view;
 
     if (initialCursor && initialCursor.line > 1) {
@@ -60,6 +69,10 @@ export function EditorHost({
   useEffect(() => {
     if (viewRef.current) applyHighlight(viewRef.current, highlight);
   }, [highlight]);
+
+  useEffect(() => {
+    if (viewRef.current) reconfigureEditor(viewRef.current, { lineWrapping, tabSize });
+  }, [lineWrapping, tabSize]);
 
   return <div className="editor-host" ref={hostRef} hidden={!active} />;
 }

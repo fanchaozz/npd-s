@@ -1,6 +1,6 @@
 import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import {
   Decoration,
   DecorationSet,
@@ -10,6 +10,8 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { bracketMatching, foldGutter, foldKeymap, foldService, indentOnInput } from "@codemirror/language";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { VsCodeSearchPanel, openSearchInView } from "./searchPanel";
 import { gotoLine, openGotoLine } from "./gotoLine";
 import type { Highlight } from "../types";
@@ -81,6 +83,39 @@ const baseTheme = EditorView.theme({
     color: "var(--text-faint)",
     border: "none",
   },
+  ".cm-foldGutter .cm-gutterElement": { padding: "0 3px", cursor: "pointer" },
+  // 折叠箭头平时隐藏（与 VS Code 一致），鼠标移到行号区或已折叠时才显形。
+  ".cm-fold-marker": {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "12px",
+    height: "12px",
+    fontSize: "9px",
+    lineHeight: "1",
+    borderRadius: "3px",
+    color: "var(--text-faint)",
+    opacity: "0",
+    transition: "opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease",
+  },
+  ".cm-gutters:hover .cm-fold-marker": { opacity: "0.8" },
+  ".cm-fold-marker:not(.open)": { opacity: "0.9" },
+  ".cm-fold-marker:hover": {
+    opacity: "1",
+    color: "var(--accent)",
+    backgroundColor: "var(--bg-hover)",
+  },
+  ".cm-foldPlaceholder": {
+    backgroundColor: "var(--bg-hover)",
+    border: "1px solid var(--border)",
+    color: "var(--text-dim)",
+    borderRadius: "4px",
+    padding: "0 6px",
+    margin: "0 2px",
+    fontSize: "0.85em",
+    lineHeight: "1.5",
+    cursor: "pointer",
+  },
   ".cm-activeLine": { backgroundColor: "var(--line-active)" },
   ".cm-activeLineGutter": { backgroundColor: "var(--line-active)", color: "var(--text-dim)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": {
@@ -93,13 +128,67 @@ const baseTheme = EditorView.theme({
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--match-active)" },
 });
 
+/** 行首缩进宽度（Tab 计作 4）。 */
+function leadingIndent(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    if (ch === " ") width += 1;
+    else if (ch === "\t") width += 4;
+    else break;
+  }
+  return width;
+}
+
+/**
+ * 按缩进折叠。编辑器没有 lezer 语法树（高亮由 tree-sitter 完成），
+ * 所以不能用默认的语法折叠，改用“后绕连续更深的行”作为折叠区间。
+ */
+const indentFold = foldService.of((state, lineStart) => {
+  const line = state.doc.lineAt(lineStart);
+  if (!line.text.trim()) return null;
+  const indent = leadingIndent(line.text);
+  let last = -1;
+  for (let n = line.number + 1; n <= state.doc.lines; n += 1) {
+    const next = state.doc.line(n);
+    if (!next.text.trim()) continue;
+    if (leadingIndent(next.text) <= indent) break;
+    last = n;
+  }
+  if (last < 0) return null;
+  return { from: line.to, to: state.doc.line(last).to };
+});
+
 interface EditorHooks {
   onChange: () => void;
   onSettledText: (text: string) => void;
   onCursorChange?: (cursor: CursorInfo) => void;
 }
 
-export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHooks): EditorView {
+interface EditorOptions {
+  /** 是否开启自动换行；缺省开启。 */
+  lineWrapping?: boolean;
+  /** 制表符宽度，同时作用于 Tab 缩进与行内 Tab 显示宽度。 */
+  tabSize?: number;
+}
+
+/** 自动换行与缩进宽度都要能随设置即时生效，因此单独放进可重配的 Compartment。 */
+const layoutCompartment = new Compartment();
+
+function layoutExtension(options: EditorOptions) {
+  const wrap = options.lineWrapping !== false;
+  return [wrap ? EditorView.lineWrapping : [], EditorState.tabSize.of(options.tabSize ?? 2)];
+}
+
+export function reconfigureEditor(view: EditorView, options: EditorOptions): void {
+  view.dispatch({ effects: layoutCompartment.reconfigure(layoutExtension(options)) });
+}
+
+export function createEditor(
+  parent: HTMLElement,
+  doc: string,
+  hooks: EditorHooks,
+  options: EditorOptions = {},
+): EditorView {
   let timer: number | undefined;
   const view = new EditorView({
     parent,
@@ -110,12 +199,24 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         highlightSpecialChars(),
         history(),
         drawSelection(),
+        bracketMatching(),
+        closeBrackets(),
+        indentOnInput(),
+        indentFold,
+        foldGutter({
+          markerDOM: (open) => {
+            const span = document.createElement("span");
+            span.className = `cm-fold-marker${open ? " open" : ""}`;
+            span.textContent = open ? "▾" : "▸";
+            return span;
+          },
+        }),
         search({
           top: true,
           createPanel: (v) => new VsCodeSearchPanel(v),
         }),
         gotoLine,
-        EditorView.lineWrapping,
+        layoutCompartment.of(layoutExtension(options)),
         EditorView.contentAttributes.of({ spellcheck: "false" }),
         keymap.of([
           {
@@ -147,6 +248,8 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
+          ...foldKeymap,
+          ...closeBracketsKeymap,
           indentWithTab,
         ]),
         highlightField,

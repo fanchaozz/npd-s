@@ -111,8 +111,8 @@ function loadState(): AppData {
   }
   const initial: AppData = {
     recents: [
-      { path: "C:/samples/order.jsp", name: "order.jsp", opened_at: nowMs() - 1000 },
-      { path: "C:/samples/OrderService.java", name: "OrderService.java", opened_at: nowMs() - 2000 },
+      { path: "C:/samples/order.jsp", name: "order.jsp", opened_at: nowMs() - 1000, pinned: false },
+      { path: "C:/samples/OrderService.java", name: "OrderService.java", opened_at: nowMs() - 2000, pinned: false },
     ],
     groups: [{ id: "g1", name: "订单模块", items: ["C:/samples/order.jsp"] }],
   };
@@ -179,7 +179,7 @@ export async function mockRecordOpen(path: string): Promise<AppData> {
   const data = loadState();
   const name = path.split("/").pop() ?? path;
   data.recents = [
-    { path, name, opened_at: nowMs() },
+    { path, name, opened_at: nowMs(), pinned: false },
     ...data.recents.filter((r) => r.path !== path),
   ].slice(0, 60);
   return saveState(data);
@@ -188,6 +188,15 @@ export async function mockRecordOpen(path: string): Promise<AppData> {
 export async function mockForgetRecent(path: string): Promise<AppData> {
   const data = loadState();
   data.recents = data.recents.filter((r) => r.path !== path);
+  return saveState(data);
+}
+
+export async function mockSetPinned(path: string, pinned: boolean): Promise<AppData> {
+  const data = loadState();
+  for (const recent of data.recents) {
+    if (recent.path === path) recent.pinned = pinned;
+  }
+  data.recents.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.opened_at - a.opened_at);
   return saveState(data);
 }
 

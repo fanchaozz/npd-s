@@ -122,6 +122,11 @@ fn forget_recent(state: State<'_, AppState>, path: String) -> Result<Data, Strin
 }
 
 #[tauri::command]
+fn set_pinned(state: State<'_, AppState>, path: String, pinned: bool) -> Result<Data, String> {
+    result_of(&state.store, |s| s.set_pinned(&path, pinned))
+}
+
+#[tauri::command]
 fn create_group(state: State<'_, AppState>, name: String, path: Option<String>) -> Result<Data, String> {
     result_of(&state.store, |s| s.create_group(&name, path.as_deref()).map(|_| ()))
 }
@@ -260,6 +265,7 @@ pub fn run() {
             mtimes,
             record_open,
             forget_recent,
+            set_pinned,
             create_group,
             rename_group,
             delete_group,
