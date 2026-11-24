@@ -120,3 +120,69 @@ fn xml_keeps_attributes_and_comments() {
     let out = format::format("a.xml", src, None).unwrap();
     assert_eq!(out, "<a x=\"1 > 2\">\n  <!-- c -->\n  <b>t</b>\n</a>\n");
 }
+
+#[test]
+fn sql_breaks_clauses_and_keeps_literals() {
+    let src = "select a.id,b.name from t_a a left outer join t_b b on a.id=b.aid and b.flag=1 \
+               where a.code in ('x''y','z') group by a.id,b.name order by 1 desc;";
+    let out = format::format("q.sql", src, None).unwrap();
+    assert_eq!(
+        out,
+        "select a.id,\n  b.name\nfrom t_a a\nleft outer join t_b b on a.id = b.aid\n  and b.flag = 1\n\
+         where a.code in ('x''y', 'z')\ngroup by a.id, b.name\norder by 1 desc;\n"
+    );
+}
+
+#[test]
+fn sql_is_idempotent() {
+    let src = "SELECT 1 FROM dual WHERE a=1 AND b<>2;";
+    let once = format::format("q.sql", src, None).unwrap();
+    let twice = format::format("q.sql", &once, None).unwrap();
+    assert_eq!(once, twice);
+}
+
+#[test]
+fn sql_keeps_multi_line_paren_content_expanded() {
+    let src = "CREATE TABLE t (\n  id int,\n  name varchar(20)\n);\n";
+    let out = format::format("q.sql", src, None).unwrap();
+    assert_eq!(out, "CREATE TABLE t (\n  id int,\n  name varchar(20)\n);\n");
+}
+
+#[test]
+fn sql_structure_errors_are_reported() {
+    let err = format::format("q.sql", "SELECT 1) FROM t", None).unwrap_err();
+    assert!(err.contains("括号不匹配"), "{err}");
+
+    let err = format::format("q.sql", "SELECT 'abc FROM t", None).unwrap_err();
+    assert!(err.contains("引号没有闭合"), "{err}");
+}
+
+#[test]
+fn properties_are_normalised() {
+    let src = "# 端口\nserver.port :  8080  \n\n\nname  KDEmpty\n";
+    let out = format::format("a.properties", src, None).unwrap();
+    assert_eq!(out, "# 端口\nserver.port=8080\n\nname=KDEmpty\n");
+}
+
+#[test]
+fn yaml_is_reindented_without_touching_block_scalars() {
+    let src = "# 项目\nkingdon:\n    name: KDEmpty\n    ports:\n        - 8080\n    script: |\n        echo hi\n          echo there\n";
+    let out = format::format("app.yml", src, None).unwrap();
+    assert_eq!(
+        out,
+        "# 项目\nkingdon:\n  name: KDEmpty\n  ports:\n    - 8080\n  script: |\n        echo hi\n          echo there\n"
+    );
+}
+
+#[test]
+fn yaml_placeholders_do_not_block_formatting() {
+    let src = "kingdon:\n    version: @project.version@\n    name: KDEmpty\n";
+    let out = format::format("app.yml", src, None).unwrap();
+    assert_eq!(out, "kingdon:\n  version: @project.version@\n  name: KDEmpty\n");
+}
+
+#[test]
+fn yaml_syntax_errors_are_reported() {
+    let err = format::format("app.yml", "a:\n  b: 1\n   c: 2\n", None).unwrap_err();
+    assert!(err.contains("语法有误"), "{err}");
+}

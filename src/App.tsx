@@ -74,7 +74,7 @@ function highlightNote(highlight: Highlight): string | null {
   }
 }
 
-const FORMATTABLE = new Set(["json", "xml", "html"]);
+const FORMATTABLE = new Set(["json", "xml", "html", "yaml", "properties", "sql"]);
 
 function canFormat(tab: Tab): boolean {
   if (tab.docType !== "text") return false;

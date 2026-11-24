@@ -1,3 +1,7 @@
+mod properties;
+mod sql;
+mod yaml;
+
 use tree_sitter::{Language, Node, Parser};
 
 use crate::highlight;
@@ -9,6 +13,12 @@ pub fn format(path: &str, text: &str, language: Option<&str>) -> Result<String, 
         "json" => format_json(text),
         "xml" => format_xml(text),
         "html" => reindent_tags(path, language, text),
+        "properties" => Ok(properties::format_properties(text)),
+        "sql" => sql::format_sql(text),
+        "yaml" => match highlight::language_for(path, language, text) {
+            Some((grammar, _)) => yaml::format_yaml(&grammar, text),
+            None => Err("无法确定语法，暂不支持格式化".to_string()),
+        },
         "plaintext" | "" => Err("无法识别文件类型，暂不支持格式化".to_string()),
         _ => Err("该文件类型暂不支持格式化".to_string()),
     }
