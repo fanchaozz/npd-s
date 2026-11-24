@@ -351,3 +351,38 @@ export async function mockHighlight(
 
   return { spans: triples, captures, language: ext, skipped: null };
 }
+
+export async function mockSearchFiles(
+  root: string,
+  query: string,
+  caseSensitive: boolean,
+): Promise<import("../types").SearchOutcome> {
+  const needle = query.trim();
+  if (!needle) return { files: [], scanned: 0, truncated: false, root };
+  const hay = caseSensitive ? needle : needle.toLowerCase();
+  const results: import("../types").SearchFileHits[] = [];
+
+  for (const [path, entry] of files.entries()) {
+    const hits: import("../types").SearchHit[] = [];
+    entry.text.split("\n").forEach((line: string, index: number) => {
+      const matched = caseSensitive ? line : line.toLowerCase();
+      let from = 0;
+      while (from <= matched.length) {
+        const at = matched.indexOf(hay, from);
+        if (at < 0) break;
+        hits.push({
+          line: index + 1,
+          column: at + 1,
+          preview: line.trim(),
+          start: Math.max(0, at - (line.length - line.trimStart().length)),
+          len: needle.length,
+        });
+        from = at + hay.length;
+      }
+    });
+    if (hits.length > 0) {
+      results.push({ path, name: path.split(/[\/]/).pop() ?? path, hits });
+    }
+  }
+  return { files: results, scanned: results.length, truncated: false, root };
+}

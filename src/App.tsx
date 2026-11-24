@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
@@ -6,6 +6,7 @@ import { EditorHost } from "./components/EditorHost";
 import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icons";
 import { SettingsModal } from "./components/SettingsModal";
 import { QuickOpenModal } from "./components/QuickOpenModal";
+import { FolderSearch, type SearchTarget } from "./components/FolderSearch";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { openGotoLine, openSearchInView, type CursorInfo } from "./editor";
@@ -107,6 +108,7 @@ export default function App() {
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [folderSearch, setFolderSearch] = useState(false);
   const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
 
   const views = useRef(new Map<string, EditorView>());
@@ -209,15 +211,15 @@ export default function App() {
   );
 
   const openPath = useCallback(
-    async (path: string) => {
+    async (path: string): Promise<string | null> => {
       const existing = tabsRef.current.find((tab) => tab.path === path);
       if (existing) {
         setActiveId(existing.id);
-        return;
+        return existing.id;
       }
       // Guards against double invocation (StrictMode) and rapid repeat clicks,
       // both of which race ahead of the tabs state commit.
-      if (opening.current.has(path)) return;
+      if (opening.current.has(path)) return null;
       opening.current.add(path);
 
       const id = newTabId();
@@ -261,9 +263,54 @@ export default function App() {
       } finally {
         opening.current.delete(path);
       }
+      return id;
     },
     [requestHighlight, updateTab],
   );
+
+  // 搜索命中跳转：等编辑器就绪后再定位，并选中命中的那段文本
+  const jumpTo = useCallback((id: string, line: number, column: number, length: number) => {
+    const apply = (attempt: number) => {
+      const view = views.current.get(id);
+      if (!view) {
+        if (attempt < 40) window.setTimeout(() => apply(attempt + 1), 50);
+        return;
+      }
+      const lineNo = Math.min(Math.max(1, line), view.state.doc.lines);
+      const target = view.state.doc.line(lineNo);
+      const from = Math.min(target.from + Math.max(0, column - 1), target.to);
+      const to = Math.min(from + Math.max(1, length), target.to);
+      view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
+      view.focus();
+    };
+    apply(0);
+  }, []);
+
+  const openSearchHit = useCallback(
+    async (target: SearchTarget) => {
+      setFolderSearch(false);
+      const id = await openPath(target.path);
+      if (!id) return;
+      jumpTo(id, target.line, target.column, target.length);
+    },
+    [jumpTo, openPath],
+  );
+
+  const searchRoot = useMemo(() => {
+    const tab = tabs.find((item) => item.id === activeId);
+    if (tab?.path) {
+      const parts = tab.path.split(/[\\/]/);
+      parts.pop();
+      return parts.join("\\");
+    }
+    const recent = data.recents[0]?.path;
+    if (recent) {
+      const parts = recent.split(/[\\/]/);
+      parts.pop();
+      return parts.join("\\");
+    }
+    return null;
+  }, [activeId, data.recents, tabs]);
 
   const newFile = useCallback(() => {
     const id = newTabId();
@@ -1079,6 +1126,13 @@ export default function App() {
         setQuickOpen((open) => !open);
         return;
       }
+      if (key === "h") {
+        if (!event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setFolderSearch((open) => !open);
+        return;
+      }
       if (!["s", "n", "o", "b", "w"].includes(key)) return;
 
       // Capture phase + stopPropagation: otherwise the board canvas swallows
@@ -1266,6 +1320,10 @@ export default function App() {
                     <li>
                       <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></span>
                       <span className="key-desc">格式化文档</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd></span>
+                      <span className="key-desc">在文件夹中查找</span>
                     </li>
                     <li>
                       <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
@@ -1495,6 +1553,15 @@ export default function App() {
         settings={settings}
         onChange={handleSettingsChange}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <FolderSearch
+        open={folderSearch}
+        root={searchRoot}
+        onClose={() => setFolderSearch(false)}
+        onPickFolder={ipc.pickFolder}
+        onSearch={ipc.searchFiles}
+        onOpenHit={(target) => void openSearchHit(target)}
       />
 
       <QuickOpenModal

@@ -472,6 +472,10 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                       <div className="shortcut-name">偏好设置</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>,</kbd></div>
                     </div>
+                    <div className="shortcut-card highlight">
+                      <div className="shortcut-name">在文件夹中查找</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd></div>
+                    </div>
                     <div className="shortcut-card">
                       <div className="shortcut-name">一键格式化</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></div>

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use npd_core::{drafts, files, format, highlight, Data, DraftStore, LanguageInfo, SessionData, Store};
+use npd_core::{drafts, files, format, highlight, search, Data, DraftStore, LanguageInfo, SessionData, Store};
 use tauri::{Emitter, Manager, State};
 
 struct AppState {
@@ -163,6 +163,23 @@ fn get_session(state: State<'_, AppState>) -> Result<Option<SessionData>, String
 }
 
 #[tauri::command]
+async fn search_in_files(
+    root: String,
+    query: String,
+    case_sensitive: bool,
+) -> Result<search::SearchOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        search::search_files(&search::Query {
+            root: &root,
+            needle: &query,
+            case_sensitive,
+        })
+    })
+    .await
+    .map_err(|e| format!("搜索失败：{e}"))?
+}
+
+#[tauri::command]
 fn show_in_folder(path: String) -> Result<(), String> {
     let clean = path.strip_prefix(r"\\?\").unwrap_or(&path).replace('/', "\\");
     let p = Path::new(&clean);
@@ -274,6 +291,7 @@ pub fn run() {
             save_session,
             get_session,
             show_in_folder,
+            search_in_files,
             initial_files
         ])
         .run(tauri::generate_context!())

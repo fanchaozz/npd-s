@@ -90,3 +90,28 @@ export interface SessionData {
   tabs: SessionTab[];
   active_index?: number;
 }
+
+export interface SearchHit {
+  /** 1-based line number. */
+  line: number;
+  /** 1-based column, counted in UTF-16 units like the editor. */
+  column: number;
+  preview: string;
+  /** Match offsets inside `preview`, in UTF-16 units (JS `String.slice` semantics). */
+  start: number;
+  len: number;
+}
+
+export interface SearchFileHits {
+  path: string;
+  name: string;
+  hits: SearchHit[];
+}
+
+export interface SearchOutcome {
+  files: SearchFileHits[];
+  scanned: number;
+  truncated: boolean;
+  /** Scope actually searched; set by the caller for display. */
+  root?: string;
+}

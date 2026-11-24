@@ -157,6 +157,27 @@ export async function pickFile(): Promise<string | null> {
   return typeof picked === "string" ? picked : null;
 }
 
+export async function pickFolder(): Promise<string | null> {
+  if (!internals) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const picked = await open({ multiple: false, directory: true, title: "选择搜索范围" });
+  return typeof picked === "string" ? picked : null;
+}
+
+export async function searchFiles(
+  root: string,
+  query: string,
+  caseSensitive: boolean,
+): Promise<import("../types").SearchOutcome> {
+  if (!internals) return (await mock()).mockSearchFiles(root, query, caseSensitive);
+  const outcome = await call<import("../types").SearchOutcome>("search_in_files", {
+    root,
+    query,
+    caseSensitive,
+  });
+  return { ...outcome, root };
+}
+
 export async function pickSavePath(defaultName: string): Promise<string | null> {
   if (!internals) {
     return `C:/samples/${defaultName}`;
