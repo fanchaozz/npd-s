@@ -1332,6 +1332,7 @@ export default function App() {
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
                 onClearRecents={() => void clearRecents()}
+                onReorderGroups={(ids) => applyData(ipc.reorderGroups(ids))}
                 missingPaths={missingPaths}
                 onTogglePin={(path, pinned) => applyData(ipc.setPinned(path, pinned))}
                 onCopyPath={(path) => void copyPath(path)}

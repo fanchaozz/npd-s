@@ -562,6 +562,14 @@ input {
   position: relative;
   transition: background-color 0.1s ease, color 0.1s ease;
 }
+.group.dragging {
+  opacity: 0.45;
+}
+
+.group-head[draggable="true"] {
+  cursor: grab;
+}
+
 /* 磁盘上已不存在的近期文件：整体淡显，不阻断点击（仍可看到路径） */
 .file-row.missing .file-name,
 .file-row.missing .file-dir {

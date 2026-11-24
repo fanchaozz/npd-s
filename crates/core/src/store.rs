@@ -192,6 +192,20 @@ impl Store {
         self.persist()
     }
 
+    /// 按给定顺序重排分组；未列出的分组保持相对顺序排到末尾。
+    pub fn reorder_groups(&mut self, ids: &[String]) -> Result<(), String> {
+        let mut remaining = self.data.groups.clone();
+        let mut ordered = Vec::with_capacity(remaining.len());
+        for id in ids {
+            if let Some(index) = remaining.iter().position(|g| &g.id == id) {
+                ordered.push(remaining.remove(index));
+            }
+        }
+        ordered.extend(remaining);
+        self.data.groups = ordered;
+        self.persist()
+    }
+
     pub fn delete_group(&mut self, id: &str) -> Result<(), String> {
         self.data.groups.retain(|g| g.id != id);
         self.persist()

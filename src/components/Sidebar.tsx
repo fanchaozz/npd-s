@@ -29,6 +29,7 @@ interface SidebarProps {
   onRemoveFromGroup: (id: string, path: string) => void;
   onForgetRecent: (path: string) => void;
   onClearRecents?: () => void;
+  onReorderGroups?: (ids: string[]) => void;
   /** 磁盘上已不存在的近期文件，用淡显 + 提示标注。 */
   missingPaths?: Set<string>;
   onTogglePin: (path: string, pinned: boolean) => void;
@@ -137,6 +138,7 @@ function countFiles(node: DirNode): number {
 export function Sidebar(props: SidebarProps) {
   const { data, activePath } = props;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "tree" ? "tree" : "flat"));
   const [creating, setCreating] = useState(false);
@@ -398,10 +400,34 @@ export function Sidebar(props: SidebarProps) {
               <div
                 key={group.id}
                 data-group-id={group.id}
-                className={`group${fileDrag.drag?.targetGroupId === group.id ? " drop-target" : ""}`}
+                className={`group${fileDrag.drag?.targetGroupId === group.id ? " drop-target" : ""}${
+                  dragGroupId === group.id ? " dragging" : ""
+                }`}
+                onDragOver={(event) => {
+                  if (!dragGroupId) return;
+                  event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (!dragGroupId) return;
+                  event.preventDefault();
+                  const order = data.groups.map((item) => item.id);
+                  const from = order.indexOf(dragGroupId);
+                  const to = order.indexOf(group.id);
+                  setDragGroupId(null);
+                  if (from < 0 || to < 0 || from === to) return;
+                  order.splice(to, 0, order.splice(from, 1)[0]);
+                  props.onReorderGroups?.(order);
+                }}
               >
                 <header
                   className="group-head"
+                  draggable
+                  onDragStart={(event) => {
+                    setDragGroupId(group.id);
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", group.id);
+                  }}
+                  onDragEnd={() => setDragGroupId(null)}
                   onClick={() => setCollapsed((c) => ({ ...c, [group.id]: !isCollapsed }))}
                   onContextMenu={(event) => props.onMenu(event, groupMenu(group.id))}
                 >

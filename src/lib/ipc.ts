@@ -130,6 +130,10 @@ export async function renameGroup(id: string, name: string): Promise<AppData> {
   return internals ? call<AppData>("rename_group", { id, name }) : (await mock()).mockRenameGroup(id, name);
 }
 
+export async function reorderGroups(ids: string[]): Promise<AppData> {
+  return internals ? call<AppData>("reorder_groups", { ids }) : (await mock()).mockReorderGroups(ids);
+}
+
 export async function deleteGroup(id: string): Promise<AppData> {
   return internals ? call<AppData>("delete_group", { id }) : (await mock()).mockDeleteGroup(id);
 }

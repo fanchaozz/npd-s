@@ -170,3 +170,26 @@ fn clear_recents_empties_the_list_but_keeps_groups() {
     assert_eq!(data.groups[0].items.len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn groups_can_be_reordered() {
+    let dir = std::env::temp_dir().join(format!("npd-reorder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.json");
+
+    let mut store = Store::open(path.clone());
+    let a = store.create_group("a", None).unwrap();
+    let b = store.create_group("b", None).unwrap();
+    let c = store.create_group("c", None).unwrap();
+
+    store.reorder_groups(&[c.id.clone(), a.id.clone(), b.id.clone()]).unwrap();
+    let names: Vec<String> = Store::open(path.clone()).data().groups.iter().map(|g| g.name.clone()).collect();
+    assert_eq!(names, vec!["c", "a", "b"]);
+
+    // 只列出部分 id 时，未列出的按原顺序补在后面
+    store.reorder_groups(&[b.id.clone()]).unwrap();
+    let names: Vec<String> = Store::open(path).data().groups.iter().map(|g| g.name.clone()).collect();
+    assert_eq!(names, vec!["b", "c", "a"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

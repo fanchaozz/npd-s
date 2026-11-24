@@ -218,6 +218,18 @@ export async function mockRenameGroup(id: string, name: string): Promise<AppData
   return saveState(data);
 }
 
+export async function mockReorderGroups(ids: string[]): Promise<AppData> {
+  const data = loadState();
+  const remaining = [...data.groups];
+  const ordered: typeof data.groups = [];
+  for (const id of ids) {
+    const index = remaining.findIndex((g) => g.id === id);
+    if (index >= 0) ordered.push(remaining.splice(index, 1)[0]);
+  }
+  data.groups = [...ordered, ...remaining];
+  return saveState(data);
+}
+
 export async function mockDeleteGroup(id: string): Promise<AppData> {
   const data = loadState();
   data.groups = data.groups.filter((g) => g.id !== id);
