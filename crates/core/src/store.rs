@@ -36,6 +36,9 @@ pub struct SessionTab {
     pub line: Option<usize>,
     #[serde(default)]
     pub col: Option<usize>,
+    /// 手动指定的高亮语言；`None` 表示按扩展名自动识别。
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
@@ -140,6 +143,15 @@ impl Store {
             .ok_or_else(|| "该文件不在近期列表中".to_string())?;
         entry.pinned = pinned;
         sort_recents(&mut self.data.recents);
+        self.persist()
+    }
+
+    /// 清空近期列表；分组里的条目不受影响。
+    pub fn clear_recents(&mut self) -> Result<(), String> {
+        if self.data.recents.is_empty() {
+            return Ok(());
+        }
+        self.data.recents.clear();
         self.persist()
     }
 

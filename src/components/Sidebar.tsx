@@ -9,6 +9,7 @@ import {
   IconList,
   IconPin,
   IconPlus,
+  IconTrash,
   IconTree,
 } from "./Icons";
 import { useFileDrag } from "../lib/useFileDrag";
@@ -27,6 +28,9 @@ interface SidebarProps {
   onAddToGroup: (id: string, path: string) => void;
   onRemoveFromGroup: (id: string, path: string) => void;
   onForgetRecent: (path: string) => void;
+  onClearRecents?: () => void;
+  /** 磁盘上已不存在的近期文件，用淡显 + 提示标注。 */
+  missingPaths?: Set<string>;
   onTogglePin: (path: string, pinned: boolean) => void;
   onRequestCreateGroup: (path?: string) => void;
   onCopyPath: (path: string) => void;
@@ -209,9 +213,11 @@ export function Sidebar(props: SidebarProps) {
       <li key={`${groupId ?? "recent"}-${path}`}>
         <button
           type="button"
-          className={`file-row${isActive ? " active" : ""}${nested ? " nested" : ""}`}
+          className={`file-row${isActive ? " active" : ""}${nested ? " nested" : ""}${
+            props.missingPaths?.has(path.toLowerCase()) ? " missing" : ""
+          }`}
           style={depth > 0 ? indentStyle(depth, 20) : undefined}
-          title={path}
+          title={props.missingPaths?.has(path.toLowerCase()) ? `${path}（文件已不存在）` : path}
           onPointerDown={(event) => fileDrag.startDrag(event, path)}
           onClick={() => {
             if (fileDrag.consumedClick()) return;
@@ -319,6 +325,17 @@ export function Sidebar(props: SidebarProps) {
               <span className="badge count">{data.recents.length}</span>
             </div>
             <div className="section-actions">
+              {props.onClearRecents && data.recents.length > 0 && (
+                <button
+                  type="button"
+                  className="icon-action"
+                  title="清空近期记录"
+                  aria-label="清空近期记录"
+                  onClick={props.onClearRecents}
+                >
+                  <IconTrash size={13} />
+                </button>
+              )}
               {props.onNewFile && (
                 <button
                   type="button"

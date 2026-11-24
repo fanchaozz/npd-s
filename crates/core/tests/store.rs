@@ -95,6 +95,7 @@ fn session_is_persisted_and_restored() {
                 doc_type: Some("text".to_string()),
                 line: Some(42),
                 col: Some(10),
+                language: Some("java".to_string()),
             },
             SessionTab {
                 path: None,
@@ -103,6 +104,7 @@ fn session_is_persisted_and_restored() {
                 doc_type: Some("text".to_string()),
                 line: None,
                 col: None,
+                language: None,
             },
         ],
         active_index: Some(0),
@@ -145,4 +147,26 @@ fn pinned_recents_stay_on_top() {
     assert_eq!(store.data().recents[0].path, "C:/a/one.java"); // 刚打开过，自然在最前
     assert!(!store.data().recents[0].pinned);
     let _ = fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn clear_recents_empties_the_list_but_keeps_groups() {
+    let dir = std::env::temp_dir().join(format!("npd-clear-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.json");
+
+    let mut store = Store::open(path.clone());
+    let file = dir.join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    store.record_open(file.to_str().unwrap()).unwrap();
+    let group = store.create_group("g", None).unwrap();
+    store.add_to_group(&group.id, file.to_str().unwrap()).unwrap();
+
+    store.clear_recents().unwrap();
+    let data = Store::open(path).data().clone();
+    assert!(data.recents.is_empty());
+    assert_eq!(data.groups.len(), 1);
+    assert_eq!(data.groups[0].items.len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

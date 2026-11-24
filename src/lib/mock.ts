@@ -185,6 +185,12 @@ export async function mockRecordOpen(path: string): Promise<AppData> {
   return saveState(data);
 }
 
+export async function mockClearRecents(): Promise<AppData> {
+  const data = loadState();
+  data.recents = [];
+  return saveState(data);
+}
+
 export async function mockForgetRecent(path: string): Promise<AppData> {
   const data = loadState();
   data.recents = data.recents.filter((r) => r.path !== path);

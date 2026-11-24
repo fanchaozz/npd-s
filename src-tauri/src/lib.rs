@@ -117,6 +117,11 @@ fn record_open(state: State<'_, AppState>, path: String) -> Result<Data, String>
 }
 
 #[tauri::command]
+fn clear_recents(state: State<'_, AppState>) -> Result<Data, String> {
+    result_of(&state.store, |s| s.clear_recents())
+}
+
+#[tauri::command]
 fn forget_recent(state: State<'_, AppState>, path: String) -> Result<Data, String> {
     result_of(&state.store, |s| s.forget_recent(&path))
 }
@@ -282,6 +287,7 @@ pub fn run() {
             mtimes,
             record_open,
             forget_recent,
+            clear_recents,
             set_pinned,
             create_group,
             rename_group,

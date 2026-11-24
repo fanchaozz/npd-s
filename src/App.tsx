@@ -9,7 +9,7 @@ import { QuickOpenModal } from "./components/QuickOpenModal";
 import { FolderSearch, type SearchTarget } from "./components/FolderSearch";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import { openGotoLine, openSearchInView, type CursorInfo } from "./editor";
+import { deleteCurrentLines, openGotoLine, openSearchInView, type CursorInfo } from "./editor";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
@@ -110,6 +110,7 @@ export default function App() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [folderSearch, setFolderSearch] = useState(false);
   const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
+  const [missingPaths, setMissingPaths] = useState<Set<string>>(new Set());
 
   const views = useRef(new Map<string, EditorView>());
   const boardGetters = useRef(new Map<string, () => string>());
@@ -139,6 +140,7 @@ export default function App() {
             doc_type: t.docType,
             line: cur?.line,
             col: cur?.col,
+            language: t.language,
           };
         });
       const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
@@ -170,6 +172,7 @@ export default function App() {
             doc_type: t.docType,
             line: cur?.line,
             col: cur?.col,
+            language: t.language,
           };
         });
       const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
@@ -658,6 +661,40 @@ export default function App() {
     ipc.showInFolder(path).catch((error) => setNotice(String(error)));
   }, []);
 
+  const deleteLine = useCallback((id: string) => {
+    const view = views.current.get(id);
+    if (!view) return;
+    view.focus();
+    deleteCurrentLines(view);
+  }, []);
+
+  // 多行选区按行处理；无选区时不做任何事，避免误改整篇
+  const transformSelection = useCallback((id: string, mode: "upper" | "lower" | "sort") => {
+    const view = views.current.get(id);
+    if (!view) return;
+    const range = view.state.selection.main;
+    if (range.empty) {
+      setNotice("请先选中文本");
+      return;
+    }
+    const text = view.state.sliceDoc(range.from, range.to);
+    const lines = text.split("\n");
+    const converted =
+      mode === "upper"
+        ? text.toUpperCase()
+        : mode === "lower"
+          ? text.toLowerCase()
+          : (() => {
+              // 选区常带尾部换行，排序前摘掉，避免空行被排到最前
+              const trailing = text.endsWith("\n");
+              const body = trailing ? lines.slice(0, -1) : lines;
+              const sorted = [...body].sort((a, b) => a.localeCompare(b, "zh-CN"));
+              return sorted.join("\n") + (trailing ? "\n" : "");
+            })();
+    view.dispatch({ changes: { from: range.from, to: range.to, insert: converted } });
+    view.focus();
+  }, []);
+
   const editorMenu = useCallback(
     (tab: Tab): MenuItem[] => {
       const view = () => views.current.get(tab.id);
@@ -721,6 +758,24 @@ export default function App() {
           },
         },
         { label: "粘贴", onClick: () => void paste() },
+        { label: "", separator: true },
+        {
+          label: "删除当前行",
+          shortcut: "Ctrl+Shift+K",
+          onClick: () => deleteLine(tab.id),
+        },
+        {
+          label: "转为大写",
+          onClick: () => transformSelection(tab.id, "upper"),
+        },
+        {
+          label: "转为小写",
+          onClick: () => transformSelection(tab.id, "lower"),
+        },
+        {
+          label: "排序选中行",
+          onClick: () => transformSelection(tab.id, "sort"),
+        },
         {
           label: "全选",
           onClick: () => {
@@ -751,12 +806,18 @@ export default function App() {
         },
       ];
     },
-    [copyPath, formatDocument, revealInExplorer, saveTab],
+    [copyPath, deleteLine, formatDocument, revealInExplorer, saveTab, transformSelection],
   );
 
   const applyData = useCallback((promise: Promise<AppData>) => {
     promise.then(setData).catch((error) => setNotice(String(error)));
   }, []);
+
+  const clearRecents = useCallback(async () => {
+    const ok = await ipc.confirmDialog("清空后近期文件列表将为空，分组里的条目不受影响。", "清空近期记录");
+    if (!ok) return;
+    applyData(ipc.clearRecents());
+  }, [applyData]);
 
   const onDirty = useCallback(
     (id: string) => {
@@ -917,7 +978,7 @@ export default function App() {
                   encoding: doc.encoding,
                   eol: doc.eol,
                   dirty: false,
-                  language: null,
+                  language: sTab.language ?? null,
                   highlight: null,
                   highlightNote: null,
                   status: "ready",
@@ -952,7 +1013,7 @@ export default function App() {
             setCursors((prev) => ({ ...prev, ...restoredCursors }));
             for (const tab of restoredTabs) {
               if (tab.docType !== "board") {
-                requestHighlight(tab.id, tab.text, tab.path, null);
+                requestHighlight(tab.id, tab.text, tab.path, tab.language);
               }
             }
           }
@@ -1046,6 +1107,30 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? "1" : "0");
   }, [sidebarOpen]);
+
+  // 近期列表变化时核对磁盘，已删除的文件在侧栏淡显
+  useEffect(() => {
+    const paths = [...data.recents.map((entry) => entry.path), ...data.groups.flatMap((g) => g.items)];
+    if (paths.length === 0) {
+      setMissingPaths(new Set());
+      return;
+    }
+    let cancelled = false;
+    ipc
+      .mtimes(paths)
+      .then((mtimes) => {
+        if (cancelled) return;
+        const missing = new Set<string>();
+        mtimes.forEach((mtime, index) => {
+          if (mtime == null) missing.add(paths[index].toLowerCase());
+        });
+        setMissingPaths(missing);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [data.recents, data.groups]);
 
   useEffect(() => {
     localStorage.setItem(WIDTH_KEY, String(sidebarWidth));
@@ -1246,6 +1331,8 @@ export default function App() {
                 onAddToGroup={(id, path) => applyData(ipc.addToGroup(id, path))}
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
+                onClearRecents={() => void clearRecents()}
+                missingPaths={missingPaths}
                 onTogglePin={(path, pinned) => applyData(ipc.setPinned(path, pinned))}
                 onCopyPath={(path) => void copyPath(path)}
                 onRevealInExplorer={(path) => void revealInExplorer(path)}

@@ -84,6 +84,8 @@ export interface SessionTab {
   doc_type?: "text" | "board" | null;
   line?: number;
   col?: number;
+  /** 手动选定的高亮语言；缺省表示按扩展名自动识别。 */
+  language?: string | null;
 }
 
 export interface SessionData {

@@ -18,6 +18,22 @@ import type { Highlight } from "../types";
 
 export { openSearchInView, openGotoLine, gotoLine };
 
+/** 删除光标所在的整行（多行选区则删除覆盖到的所有行）。 */
+export function deleteCurrentLines(view: EditorView): boolean {
+  const { state } = view;
+  const { from, to } = state.selection.main;
+  const first = state.doc.lineAt(from).number;
+  const last = state.doc.lineAt(to).number;
+  const start = state.doc.line(first).from;
+  const endLine = state.doc.line(last);
+  const end = endLine.to < state.doc.length ? endLine.to + 1 : endLine.to;
+  view.dispatch({
+    changes: { from: start, to: end },
+    selection: { anchor: Math.min(start, state.doc.length) },
+  });
+  return true;
+}
+
 export interface CursorInfo {
   line: number;
   col: number;
@@ -235,6 +251,11 @@ export function createEditor(
               openSearchInView(v, true);
               return true;
             },
+            scope: "editor",
+          },
+          {
+            key: "Mod-Shift-k",
+            run: (v) => deleteCurrentLines(v),
             scope: "editor",
           },
           {

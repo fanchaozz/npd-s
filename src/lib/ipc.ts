@@ -107,6 +107,10 @@ export async function recordOpen(path: string): Promise<AppData> {
   return internals ? call<AppData>("record_open", { path }) : (await mock()).mockRecordOpen(path);
 }
 
+export async function clearRecents(): Promise<AppData> {
+  return internals ? call<AppData>("clear_recents") : (await mock()).mockClearRecents();
+}
+
 export async function forgetRecent(path: string): Promise<AppData> {
   return internals ? call<AppData>("forget_recent", { path }) : (await mock()).mockForgetRecent(path);
 }
