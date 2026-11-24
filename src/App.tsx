@@ -5,6 +5,7 @@ import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
 import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icons";
 import { SettingsModal } from "./components/SettingsModal";
+import { QuickOpenModal } from "./components/QuickOpenModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { openGotoLine, openSearchInView, type CursorInfo } from "./editor";
@@ -31,6 +32,29 @@ function baseName(path: string): string {
 
 function docTypeOf(path: string | null): "text" | "board" {
   return path && /\.excalidraw$/i.test(path) ? "board" : "text";
+}
+
+function compactDir(path: string | null): string {
+  if (!path) return "";
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (index <= 0) return "";
+  const dir = path.slice(0, index);
+  const isWindows = dir.includes("\\");
+  const sep = isWindows ? "\\" : "/";
+  const parts = dir.split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 2) return dir;
+  return `…${sep}${parts.slice(-2).join(sep)}`;
+}
+
+function getDisplayLanguage(tab: Tab): string {
+  if (tab.docType === "board") return "画板";
+  if (tab.highlight?.language && tab.highlight.language !== "-" && tab.highlight.language !== "plaintext") {
+    return tab.highlight.language;
+  }
+  const lower = tab.name.toLowerCase();
+  if (lower.endsWith(".log")) return "日志";
+  if (lower.endsWith(".txt")) return "纯文本";
+  return "纯文本";
 }
 
 function suggestedName(tab: Tab): string {
@@ -86,6 +110,7 @@ export default function App() {
     return initial;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
 
   const views = useRef(new Map<string, EditorView>());
@@ -95,8 +120,69 @@ export default function App() {
   const seqRef = useRef(new Map<string, number>());
   const settleTimers = useRef(new Map<string, number>());
   const pendingGroupPath = useRef<string | undefined>(undefined);
+  const saveSessionTimer = useRef<number | null>(null);
 
   tabsRef.current = tabs;
+
+  // 会话持久化：当 tabs、activeId 或光标变化时防抖保存工作现场
+  useEffect(() => {
+    if (!settings.restoreSession) return;
+    if (saveSessionTimer.current) window.clearTimeout(saveSessionTimer.current);
+
+    saveSessionTimer.current = window.setTimeout(() => {
+      const sessionTabs = tabsRef.current
+        .filter((t) => t.status === "ready" && (t.kind === "file" || t.kind === "untitled"))
+        .map((t) => {
+          const cur = cursors[t.id];
+          return {
+            path: t.path,
+            name: t.name,
+            kind: t.kind,
+            doc_type: t.docType,
+            line: cur?.line,
+            col: cur?.col,
+          };
+        });
+      const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
+      void ipc
+        .saveSession({
+          tabs: sessionTabs,
+          active_index: activeIndex >= 0 ? activeIndex : undefined,
+        })
+        .catch(() => undefined);
+    }, 400);
+
+    return () => {
+      if (saveSessionTimer.current) window.clearTimeout(saveSessionTimer.current);
+    };
+  }, [tabs, activeId, cursors, settings.restoreSession]);
+
+  // 窗口关闭或刷新前同步保存会话
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      if (!settings.restoreSession) return;
+      const sessionTabs = tabsRef.current
+        .filter((t) => t.status === "ready" && (t.kind === "file" || t.kind === "untitled"))
+        .map((t) => {
+          const cur = cursors[t.id];
+          return {
+            path: t.path,
+            name: t.name,
+            kind: t.kind,
+            doc_type: t.docType,
+            line: cur?.line,
+            col: cur?.col,
+          };
+        });
+      const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
+      void ipc.saveSession({
+        tabs: sessionTabs,
+        active_index: activeIndex >= 0 ? activeIndex : undefined,
+      });
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [activeId, cursors, settings.restoreSession]);
 
   const updateTab = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
@@ -395,6 +481,52 @@ export default function App() {
     const saved = tabsRef.current.filter((t) => !t.dirty).map((t) => t.id);
     void closeTabs(saved);
   }, [closeTabs]);
+
+  const toggleEol = useCallback(
+    (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab) return;
+      const nextEol = tab.eol === "crlf" ? "lf" : "crlf";
+      updateTab(tabId, { eol: nextEol, dirty: true });
+      setFlash(`换行符已切换为 ${nextEol.toUpperCase()}`);
+    },
+    [updateTab],
+  );
+
+  const reopenWithEncoding = useCallback(
+    async (tabId: string, encoding: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab || !tab.path) return;
+      if (tab.dirty) {
+        const discard = await ipc.confirmDialog(
+          `“${tab.name}”有未保存的修改，以 ${encoding} 重新读取将放弃修改，确定吗？`,
+          "重新读取",
+        );
+        if (!discard) return;
+      }
+      try {
+        const doc = await ipc.readFile(tab.path, encoding);
+        const view = views.current.get(tabId);
+        if (view) {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc.text } });
+        }
+        updateTab(tabId, {
+          text: doc.text,
+          savedText: doc.text,
+          encoding: doc.encoding,
+          eol: doc.eol,
+          mtime_ms: doc.mtime_ms,
+          dirty: false,
+          externalChange: false,
+        });
+        requestHighlight(tabId, doc.text, tab.path, tab.language);
+        setFlash(`已以 ${doc.encoding} 重新读取`);
+      } catch (error) {
+        setNotice(`读取失败：${String(error)}`);
+      }
+    },
+    [requestHighlight, updateTab],
+  );
 
   const reloadTab = useCallback(
     async (id: string) => {
@@ -708,11 +840,85 @@ export default function App() {
     ipc.languages().then(setLanguages).catch(() => undefined);
     ipc
       .initialFiles()
-      .then((paths) => {
-        for (const path of paths) void openPath(path);
+      .then(async (paths) => {
+        if (paths && paths.length > 0) {
+          for (const path of paths) void openPath(path);
+          return;
+        }
+
+        // 无命令行指定文件且开启会话恢复时，还原上一次会话现场
+        if (!settings.restoreSession) return;
+        try {
+          const session = await ipc.getSession();
+          if (!session || !session.tabs || session.tabs.length === 0) return;
+
+          const restoredTabs: Tab[] = [];
+          const restoredCursors: Record<string, CursorInfo> = {};
+          let targetActiveId: string | null = null;
+
+          for (let i = 0; i < session.tabs.length; i++) {
+            const sTab = session.tabs[i];
+            if (sTab.kind === "file" && sTab.path) {
+              try {
+                const doc = await ipc.readFile(sTab.path);
+                const tabId = newTabId();
+                restoredTabs.push({
+                  id: tabId,
+                  kind: "file",
+                  docType: sTab.doc_type === "board" ? "board" : docTypeOf(sTab.path),
+                  path: sTab.path,
+                  name: doc.name,
+                  text: doc.text,
+                  savedText: doc.text,
+                  mtime_ms: doc.mtime_ms,
+                  encoding: doc.encoding,
+                  eol: doc.eol,
+                  dirty: false,
+                  language: null,
+                  highlight: null,
+                  highlightNote: null,
+                  status: "ready",
+                });
+                if (sTab.line || sTab.col) {
+                  restoredCursors[tabId] = {
+                    line: sTab.line ?? 1,
+                    col: sTab.col ?? 1,
+                    selectedChars: 0,
+                  };
+                }
+                if (session.active_index === i) {
+                  targetActiveId = tabId;
+                }
+              } catch {
+                // 文件若在外部被删除或无法读取则跳过
+              }
+            }
+          }
+
+          if (restoredTabs.length > 0) {
+            setTabs((prev) => {
+              const existingPaths = new Set(prev.map((t) => t.path));
+              const fresh = restoredTabs.filter((t) => !existingPaths.has(t.path));
+              return [...prev, ...fresh];
+            });
+            if (targetActiveId) {
+              setActiveId(targetActiveId);
+            } else if (restoredTabs[0]) {
+              setActiveId(restoredTabs[0].id);
+            }
+            setCursors((prev) => ({ ...prev, ...restoredCursors }));
+            for (const tab of restoredTabs) {
+              if (tab.docType !== "board") {
+                requestHighlight(tab.id, tab.text, tab.path, null);
+              }
+            }
+          }
+        } catch {
+          // 容错不阻断启动
+        }
       })
       .catch(() => undefined);
-  }, [openPath]);
+  }, [openPath, requestHighlight, settings.restoreSession]);
 
   useEffect(() => {
     ipc
@@ -871,6 +1077,12 @@ export default function App() {
         if (activeId) void formatDocument(activeId);
         return;
       }
+      if (key === "p") {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickOpen((open) => !open);
+        return;
+      }
       if (!["s", "n", "o", "b", "w"].includes(key)) return;
 
       // Capture phase + stopPropagation: otherwise the board canvas swallows
@@ -1008,10 +1220,13 @@ export default function App() {
             {tabs.length === 0 && (
               <div className="welcome">
                 <h1>npd-s</h1>
-                <p>新建文件，或打开任意路径的文件；未保存的内容会在关闭后自动保留。</p>
+                <p>轻量文档工作台 · 打开任意位置文件即可编辑</p>
                 <div className="welcome-actions">
                   <button type="button" className="primary" onClick={newFile}>
-                    新建文件
+                    新建文本
+                  </button>
+                  <button type="button" className="ghost bordered" onClick={() => setQuickOpen(true)}>
+                    快速打开 (Ctrl+P)
                   </button>
                   <button type="button" className="ghost bordered" onClick={() => void pickAndOpen()}>
                     打开文件
@@ -1020,19 +1235,59 @@ export default function App() {
                     新建画板
                   </button>
                 </div>
-                <ul className="shortcuts">
-                  <li><kbd>Ctrl</kbd> + <kbd>N</kbd> 新建文本</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd> 新建画板</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>O</kbd> 打开文件</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>S</kbd> 保存 / 另存为</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> 格式化文档</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>F</kbd> 查找</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>R</kbd> 替换</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>G</kbd> 转到行</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>,</kbd> 偏好设置</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
-                  <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
-                </ul>
+                <div className="shortcuts-container">
+                  <div className="shortcuts-title">常用快捷键</div>
+                  <ul className="shortcuts">
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>P</kbd></span>
+                      <span className="key-desc">快速打开文件</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>F</kbd></span>
+                      <span className="key-desc">查找内容</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>O</kbd></span>
+                      <span className="key-desc">打开本地文件</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>R</kbd></span>
+                      <span className="key-desc">替换文本</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>N</kbd></span>
+                      <span className="key-desc">新建空白文本</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>G</kbd></span>
+                      <span className="key-desc">转到指定行</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd></span>
+                      <span className="key-desc">新建空白画板</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd></span>
+                      <span className="key-desc">格式化文档</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
+                      <span className="key-desc">保存 / 另存为</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>B</kbd></span>
+                      <span className="key-desc">切换侧边栏</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>W</kbd></span>
+                      <span className="key-desc">关闭当前标签</span>
+                    </li>
+                    <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>,</kbd></span>
+                      <span className="key-desc">偏好设置</span>
+                    </li>
+                  </ul>
+                </div>
               </div>
             )}
 
@@ -1076,6 +1331,7 @@ export default function App() {
                     tab={tab}
                     active={tab.id === activeId}
                     highlight={tab.highlight}
+                    initialCursor={cursors[tab.id]}
                     onMount={(id, view) => views.current.set(id, view)}
                     onDirty={onDirty}
                     onSettledText={onSettledText}
@@ -1104,12 +1360,31 @@ export default function App() {
 
           <footer className="statusbar">
             <div className="status-left">
-              <span className="status-badge status-path" title={activeTab?.path ?? activeTab?.name ?? ""}>
-                {activeTab?.path ?? (activeTab ? "未保存的新文件" : "无打开文件")}
-              </span>
+              {activeTab?.path ? (
+                <button
+                  type="button"
+                  className="status-badge status-path-btn"
+                  title={`完整路径：${activeTab.path}\n（点击复制，右键查看更多）`}
+                  onClick={() => void copyPath(activeTab.path!)}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(event, [
+                      { label: "复制完整路径", onClick: () => void copyPath(activeTab.path!) },
+                      { label: "在资源管理器中显示", onClick: () => revealInExplorer(activeTab.path!) },
+                    ]);
+                  }}
+                >
+                  <span className="status-path-name">{activeTab.name}</span>
+                  <span className="status-path-dir">{compactDir(activeTab.path)}</span>
+                </button>
+              ) : (
+                <span className="status-badge status-path">
+                  {activeTab ? "未保存的新文件" : "无打开文件"}
+                </span>
+              )}
             </div>
             <div className="status-right">
-              {activeTab && activeCursor && activeTab.docType !== "board" && (
+              {activeTab && activeTab.docType !== "board" && (
                 <button
                   type="button"
                   className="status-badge status-cursor-btn"
@@ -1119,8 +1394,8 @@ export default function App() {
                     if (v) openGotoLine(v);
                   }}
                 >
-                  <span>{`第 ${activeCursor.line} 行, 第 ${activeCursor.col} 列`}</span>
-                  {activeCursor.selectedChars > 0 && (
+                  <span>{`第 ${activeCursor?.line ?? 1} 行, 第 ${activeCursor?.col ?? 1} 列`}</span>
+                  {activeCursor && activeCursor.selectedChars > 0 && (
                     <span className="status-selected">{` (已选 ${activeCursor.selectedChars} 字符)`}</span>
                   )}
                 </button>
@@ -1128,11 +1403,62 @@ export default function App() {
               {activeTab && (
                 <>
                   <span className="status-badge status-lang">
-                    {activeTab?.docType === "board" ? "Excalidraw" : (activeTab?.highlight?.language ?? "纯文本")}
+                    {getDisplayLanguage(activeTab)}
                   </span>
-                  <span className="status-badge status-encoding">
-                    {`${activeTab.encoding} · ${activeTab.eol.toUpperCase()}`}
-                  </span>
+                  <button
+                    type="button"
+                    className="status-badge status-btn"
+                    title="点击切换换行符 (CRLF / LF)"
+                    onClick={() => toggleEol(activeTab.id)}
+                  >
+                    {activeTab.eol.toUpperCase()}
+                  </button>
+                  <button
+                    type="button"
+                    className="status-badge status-btn"
+                    title="点击选择文件编码或以指定编码重新读取"
+                    onClick={(event) => {
+                      openMenu(event, [
+                        {
+                          label: "以 UTF-8 重新读取",
+                          disabled: !activeTab.path,
+                          onClick: () => void reopenWithEncoding(activeTab.id, "utf-8"),
+                        },
+                        {
+                          label: "以 GB18030 (GBK) 重新读取",
+                          disabled: !activeTab.path,
+                          onClick: () => void reopenWithEncoding(activeTab.id, "gb18030"),
+                        },
+                        { label: "", separator: true },
+                        {
+                          label: "保存编码：UTF-8",
+                          checked: activeTab.encoding === "utf-8",
+                          onClick: () => {
+                            updateTab(activeTab.id, { encoding: "utf-8", dirty: true });
+                            setFlash("保存编码已设为 UTF-8");
+                          },
+                        },
+                        {
+                          label: "保存编码：UTF-8 with BOM",
+                          checked: activeTab.encoding === "utf-8-bom",
+                          onClick: () => {
+                            updateTab(activeTab.id, { encoding: "utf-8-bom", dirty: true });
+                            setFlash("保存编码已设为 UTF-8 with BOM");
+                          },
+                        },
+                        {
+                          label: "保存编码：GB18030 (GBK)",
+                          checked: activeTab.encoding === "gb18030",
+                          onClick: () => {
+                            updateTab(activeTab.id, { encoding: "gb18030", dirty: true });
+                            setFlash("保存编码已设为 GB18030");
+                          },
+                        },
+                      ]);
+                    }}
+                  >
+                    {activeTab.encoding}
+                  </button>
                 </>
               )}
               {activeTab?.highlightNote && (
@@ -1170,6 +1496,20 @@ export default function App() {
         settings={settings}
         onChange={handleSettingsChange}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <QuickOpenModal
+        open={quickOpen}
+        tabs={tabs}
+        activeId={activeId}
+        recents={data.recents}
+        groups={data.groups}
+        onClose={() => setQuickOpen(false)}
+        onSelectTab={(tabId) => {
+          setActiveId(tabId);
+          views.current.get(tabId)?.focus();
+        }}
+        onOpenFile={(path) => void openPath(path)}
       />
 
       {osDrop && (

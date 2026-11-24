@@ -263,6 +263,28 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                     />
                   </div>
                 </div>
+
+                {/* 会话与工作现场卡片 */}
+                <div className="settings-card">
+                  <div className="settings-card-header">
+                    <div className="settings-card-title">会话与工作现场</div>
+                    <div className="settings-card-subtitle">
+                      关闭应用后记住所有打开的标签页与光标位置，重开时无缝还原现场
+                    </div>
+                  </div>
+
+                  <div className="modern-form-row">
+                    <label className="settings-toggle-label">
+                      <input
+                        type="checkbox"
+                        className="modern-checkbox"
+                        checked={settings.restoreSession}
+                        onChange={(e) => update({ restoreSession: e.target.checked })}
+                      />
+                      <span>启动时自动恢复上一次打开的文件标签（推荐）</span>
+                    </label>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -394,6 +416,10 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                   </div>
 
                   <div className="shortcuts-grid">
+                    <div className="shortcut-card highlight">
+                      <div className="shortcut-name">快速打开文件</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>P</kbd></div>
+                    </div>
                     <div className="shortcut-card">
                       <div className="shortcut-name">查找文本</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>F</kbd></div>

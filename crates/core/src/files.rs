@@ -47,6 +47,27 @@ fn decode(bytes: &[u8]) -> (String, String) {
     }
 }
 
+fn decode_with_override(bytes: &[u8], encoding_override: Option<&str>) -> (String, String) {
+    if let Some(enc) = encoding_override {
+        match enc.to_ascii_lowercase().as_str() {
+            "gb18030" | "gbk" | "gb2312" => {
+                let (text, _, _) = GB18030.decode(bytes);
+                return (text.into_owned(), "gb18030".to_string());
+            }
+            "utf-8-bom" => {
+                let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+                return (String::from_utf8_lossy(slice).into_owned(), "utf-8-bom".to_string());
+            }
+            "utf-8" => {
+                let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+                return (String::from_utf8_lossy(slice).into_owned(), "utf-8".to_string());
+            }
+            _ => {}
+        }
+    }
+    decode(bytes)
+}
+
 fn encode(text: &str, encoding: &str) -> Vec<u8> {
     match encoding {
         "utf-8-bom" => {
@@ -78,6 +99,10 @@ fn looks_binary(bytes: &[u8]) -> bool {
 }
 
 pub fn read(path: &Path) -> Result<FileDoc, String> {
+    read_with_encoding(path, None)
+}
+
+pub fn read_with_encoding(path: &Path, encoding_override: Option<&str>) -> Result<FileDoc, String> {
     let meta = fs::metadata(path).map_err(|e| format!("无法读取文件信息：{e}"))?;
     if meta.is_dir() {
         return Err("这是一个文件夹".to_string());
@@ -87,7 +112,7 @@ pub fn read(path: &Path) -> Result<FileDoc, String> {
         return Err("二进制文件不支持预览".to_string());
     }
 
-    let (text, encoding) = decode(&bytes);
+    let (text, encoding) = decode_with_override(&bytes, encoding_override);
     let eol = detect_eol(&text);
 
     Ok(FileDoc {

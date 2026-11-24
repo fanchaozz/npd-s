@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use npd_core::{drafts, files, format, highlight, Data, DraftStore, LanguageInfo, Store};
+use npd_core::{drafts, files, format, highlight, Data, DraftStore, LanguageInfo, SessionData, Store};
 use tauri::{Emitter, Manager, State};
 
 struct AppState {
@@ -24,8 +24,8 @@ fn app_state(state: State<'_, AppState>) -> Result<Data, String> {
 }
 
 #[tauri::command]
-fn read_file(path: String) -> Result<files::FileDoc, String> {
-    files::read(Path::new(&path))
+fn read_file(path: String, encoding: Option<String>) -> Result<files::FileDoc, String> {
+    files::read_with_encoding(Path::new(&path), encoding.as_deref())
 }
 
 #[tauri::command]
@@ -147,6 +147,17 @@ fn remove_from_group(state: State<'_, AppState>, id: String, path: String) -> Re
 }
 
 #[tauri::command]
+fn save_session(state: State<'_, AppState>, session: SessionData) -> Result<(), String> {
+    result_of(&state.store, |s| s.save_session(session)).map(|_| ())
+}
+
+#[tauri::command]
+fn get_session(state: State<'_, AppState>) -> Result<Option<SessionData>, String> {
+    let guard = state.store.lock().map_err(|_| "状态锁已损坏".to_string())?;
+    Ok(guard.get_session())
+}
+
+#[tauri::command]
 fn show_in_folder(path: String) -> Result<(), String> {
     let clean = path.strip_prefix(r"\\?\").unwrap_or(&path).replace('/', "\\");
     let p = Path::new(&clean);
@@ -254,6 +265,8 @@ pub fn run() {
             delete_group,
             add_to_group,
             remove_from_group,
+            save_session,
+            get_session,
             show_in_folder,
             initial_files
         ])

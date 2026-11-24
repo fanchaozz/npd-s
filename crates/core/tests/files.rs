@@ -98,3 +98,24 @@ fn directory_is_rejected() {
     assert!(err.contains("文件夹"), "{err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn read_with_explicit_encoding_override() {
+    let dir = temp_dir("override");
+    let path = dir.join("utf8.txt");
+    fs::write(&path, "你好世界\n".as_bytes()).unwrap();
+
+    let auto = files::read(&path).unwrap();
+    assert_eq!(auto.encoding, "utf-8");
+    assert_eq!(auto.text, "你好世界\n");
+
+    let gbk_forced = files::read_with_encoding(&path, Some("gb18030")).unwrap();
+    assert_eq!(gbk_forced.encoding, "gb18030");
+
+    let utf8_forced = files::read_with_encoding(&path, Some("utf-8")).unwrap();
+    assert_eq!(utf8_forced.encoding, "utf-8");
+    assert_eq!(utf8_forced.text, "你好世界\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+

@@ -75,3 +75,17 @@ export interface LanguageInfo {
   name: string;
   extensions: string[];
 }
+
+export interface SessionTab {
+  path: string | null;
+  name: string;
+  kind: "file" | "untitled";
+  doc_type?: "text" | "board" | null;
+  line?: number;
+  col?: number;
+}
+
+export interface SessionData {
+  tabs: SessionTab[];
+  active_index?: number;
+}

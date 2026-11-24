@@ -21,12 +21,36 @@ pub struct Group {
     pub items: Vec<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct SessionTab {
+    #[serde(default)]
+    pub path: Option<String>,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub doc_type: Option<String>,
+    #[serde(default)]
+    pub line: Option<usize>,
+    #[serde(default)]
+    pub col: Option<usize>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, Eq)]
+pub struct SessionData {
+    #[serde(default)]
+    pub tabs: Vec<SessionTab>,
+    #[serde(default)]
+    pub active_index: Option<usize>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Data {
     #[serde(default)]
     pub recents: Vec<RecentEntry>,
     #[serde(default)]
     pub groups: Vec<Group>,
+    #[serde(default)]
+    pub session: Option<SessionData>,
 }
 
 pub struct Store {
@@ -154,5 +178,14 @@ impl Store {
             .ok_or_else(|| "分组不存在".to_string())?;
         group.items.retain(|p| !p.eq_ignore_ascii_case(path));
         self.persist()
+    }
+
+    pub fn save_session(&mut self, session: SessionData) -> Result<(), String> {
+        self.data.session = Some(session);
+        self.persist()
+    }
+
+    pub fn get_session(&self) -> Option<SessionData> {
+        self.data.session.clone()
     }
 }

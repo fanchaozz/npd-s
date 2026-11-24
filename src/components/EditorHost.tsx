@@ -7,6 +7,7 @@ interface EditorHostProps {
   tab: Tab;
   active: boolean;
   highlight: Highlight | null;
+  initialCursor?: { line: number; col: number };
   onMount: (id: string, view: EditorView) => void;
   onDirty: (id: string) => void;
   onSettledText: (id: string, text: string) => void;
@@ -17,6 +18,7 @@ export function EditorHost({
   tab,
   active,
   highlight,
+  initialCursor,
   onMount,
   onDirty,
   onSettledText,
@@ -37,6 +39,17 @@ export function EditorHost({
       onCursorChange: (cursor) => hooks.current.onCursorChange?.(hooks.current.id, cursor),
     });
     viewRef.current = view;
+
+    if (initialCursor && initialCursor.line > 1) {
+      const lineNum = Math.min(initialCursor.line, view.state.doc.lines);
+      const line = view.state.doc.line(lineNum);
+      const pos = Math.min(line.from + Math.max(0, (initialCursor.col ?? 1) - 1), line.to);
+      view.dispatch({
+        selection: { anchor: pos },
+        scrollIntoView: true,
+      });
+    }
+
     hooks.current.onMount(hooks.current.id, view);
     return () => {
       view.destroy();

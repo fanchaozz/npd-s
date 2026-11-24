@@ -77,3 +77,41 @@ fn corrupt_state_is_quarantined() {
     assert!(path.with_extension("json.broken").exists(), "broken file should be kept");
     let _ = fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn session_is_persisted_and_restored() {
+    use npd_core::{SessionData, SessionTab};
+
+    let path = temp_path("session");
+    let mut store = Store::open(path.clone());
+    assert!(store.get_session().is_none());
+
+    let session = SessionData {
+        tabs: vec![
+            SessionTab {
+                path: Some("C:/a/main.rs".to_string()),
+                name: "main.rs".to_string(),
+                kind: "file".to_string(),
+                doc_type: Some("text".to_string()),
+                line: Some(42),
+                col: Some(10),
+            },
+            SessionTab {
+                path: None,
+                name: "新建草稿".to_string(),
+                kind: "untitled".to_string(),
+                doc_type: Some("text".to_string()),
+                line: None,
+                col: None,
+            },
+        ],
+        active_index: Some(0),
+    };
+
+    store.save_session(session.clone()).unwrap();
+    assert_eq!(store.get_session(), Some(session.clone()));
+
+    let reopened = Store::open(path.clone());
+    assert_eq!(reopened.get_session(), Some(session));
+    let _ = fs::remove_dir_all(path.parent().unwrap());
+}

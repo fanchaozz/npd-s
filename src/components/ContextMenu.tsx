@@ -5,6 +5,7 @@ export interface MenuItem {
   label: string;
   shortcut?: string;
   icon?: React.ReactNode;
+  checked?: boolean;
   onClick?: () => void;
   children?: MenuItem[];
   danger?: boolean;
@@ -36,6 +37,11 @@ function MenuList({ items, onClose }: MenuListProps) {
               }}
             >
               <span className="menu-label-group">
+                {item.checked !== undefined && (
+                  <span className="menu-check" style={{ width: 14, textAlign: "center", marginRight: 4 }}>
+                    {item.checked ? "✓" : ""}
+                  </span>
+                )}
                 {item.icon && <span className="menu-icon">{item.icon}</span>}
                 <span>{item.label}</span>
               </span>

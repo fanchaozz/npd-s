@@ -5,6 +5,7 @@ export interface UserSettings {
   editorFontSize: number; // 12 ~ 24, 默认 15
   editorFontFamily: string; // 代码等宽字体
   lineWrapping: boolean;
+  restoreSession: boolean; // 启动时恢复上一次打开的标签
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   editorFontSize: 15,
   editorFontFamily: "Cascadia Code, JetBrains Mono, Consolas, SF Mono, monospace",
   lineWrapping: true,
+  restoreSession: true,
 };
 
 const SETTINGS_KEY = "npds.settings.v1";
@@ -36,6 +38,7 @@ export function loadSettings(): UserSettings {
         ? parsed.editorFontFamily
         : DEFAULT_SETTINGS.editorFontFamily,
       lineWrapping: typeof parsed.lineWrapping === "boolean" ? parsed.lineWrapping : DEFAULT_SETTINGS.lineWrapping,
+      restoreSession: typeof parsed.restoreSession === "boolean" ? parsed.restoreSession : DEFAULT_SETTINGS.restoreSession,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

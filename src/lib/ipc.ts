@@ -17,8 +17,8 @@ export async function appState(): Promise<AppData> {
   return internals ? call<AppData>("app_state") : (await mock()).mockState();
 }
 
-export async function readFile(path: string): Promise<FileDoc> {
-  return internals ? call<FileDoc>("read_file", { path }) : (await mock()).mockRead(path);
+export async function readFile(path: string, encoding?: string): Promise<FileDoc> {
+  return internals ? call<FileDoc>("read_file", { path, encoding }) : (await mock()).mockRead(path);
 }
 
 export async function saveFile(
@@ -173,4 +173,29 @@ export async function showInFolder(path: string): Promise<void> {
   if (!internals) return;
   await call<void>("show_in_folder", { path });
 }
+
+export async function saveSession(session: import("../types").SessionData): Promise<void> {
+  if (!internals) {
+    try {
+      localStorage.setItem("npds.mock.session", JSON.stringify(session));
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  await call<void>("save_session", { session });
+}
+
+export async function getSession(): Promise<import("../types").SessionData | null> {
+  if (!internals) {
+    try {
+      const raw = localStorage.getItem("npds.mock.session");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+  return call<import("../types").SessionData | null>("get_session");
+}
+
 

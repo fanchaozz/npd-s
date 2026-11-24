@@ -7,4 +7,4 @@ pub mod store;
 pub use drafts::{Draft, DraftStore};
 pub use files::{FileDoc, SaveResult};
 pub use highlight::{Highlight, LanguageInfo};
-pub use store::{Data, Group, RecentEntry, Store};
+pub use store::{Data, Group, RecentEntry, SessionData, SessionTab, Store};
