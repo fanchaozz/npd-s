@@ -16,6 +16,12 @@ import type { Highlight } from "../types";
 
 export { openSearchInView, openGotoLine, gotoLine };
 
+export interface CursorInfo {
+  line: number;
+  col: number;
+  selectedChars: number;
+}
+
 const setHighlightEffect = StateEffect.define<DecorationSet>();
 
 const highlightField = StateField.define<DecorationSet>({
@@ -90,6 +96,7 @@ const baseTheme = EditorView.theme({
 interface EditorHooks {
   onChange: () => void;
   onSettledText: (text: string) => void;
+  onCursorChange?: (cursor: CursorInfo) => void;
 }
 
 export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHooks): EditorView {
@@ -145,6 +152,13 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
         highlightField,
         baseTheme,
         EditorView.updateListener.of((update) => {
+          if (update.selectionSet || update.docChanged) {
+            const main = update.state.selection.main;
+            const line = update.state.doc.lineAt(main.head);
+            const col = main.head - line.from + 1;
+            const selectedChars = Math.abs(main.to - main.from);
+            hooks.onCursorChange?.({ line: line.number, col, selectedChars });
+          }
           if (!update.docChanged) return;
           hooks.onChange();
           window.clearTimeout(timer);
@@ -153,5 +167,6 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: EditorHook
       ],
     }),
   });
+  hooks.onCursorChange?.({ line: 1, col: 1, selectedChars: 0 });
   return view;
 }

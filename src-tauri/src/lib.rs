@@ -147,6 +147,35 @@ fn remove_from_group(state: State<'_, AppState>, id: String, path: String) -> Re
 }
 
 #[tauri::command]
+fn show_in_folder(path: String) -> Result<(), String> {
+    let clean = path.strip_prefix(r"\\?\").unwrap_or(&path).replace('/', "\\");
+    let p = Path::new(&clean);
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        if p.exists() {
+            Command::new("explorer")
+                .arg(format!("/select,{}", clean))
+                .spawn()
+                .map_err(|e| format!("无法定位文件：{e}"))?;
+            Ok(())
+        } else if let Some(parent) = p.parent().filter(|p| p.exists()) {
+            Command::new("explorer")
+                .arg(parent.to_string_lossy().to_string())
+                .spawn()
+                .map_err(|e| format!("无法打开目录：{e}"))?;
+            Ok(())
+        } else {
+            Err("文件或所在目录不存在".to_string())
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("不支持的系统".to_string())
+    }
+}
+
+#[tauri::command]
 fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<String> {
     files.0.clone()
 }
@@ -225,6 +254,7 @@ pub fn run() {
             delete_group,
             add_to_group,
             remove_from_group,
+            show_in_folder,
             initial_files
         ])
         .run(tauri::generate_context!())

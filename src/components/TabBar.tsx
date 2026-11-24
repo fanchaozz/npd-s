@@ -7,9 +7,10 @@ interface TabBarProps {
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onNew?: (event: React.MouseEvent<HTMLElement>) => void;
+  onContextMenu?: (event: React.MouseEvent, tab: Tab) => void;
 }
 
-export function TabBar({ tabs, activeId, onActivate, onClose, onNew }: TabBarProps) {
+export function TabBar({ tabs, activeId, onActivate, onClose, onNew, onContextMenu }: TabBarProps) {
   return (
     <div className="tab-bar-container">
       <div className="tab-bar" role="tablist">
@@ -21,6 +22,10 @@ export function TabBar({ tabs, activeId, onActivate, onClose, onNew }: TabBarPro
             className={`tab${tab.id === activeId ? " active" : ""}${tab.dirty ? " dirty" : ""}`}
             title={tab.path ?? tab.name}
             onClick={() => onActivate(tab.id)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onContextMenu?.(event, tab);
+            }}
             onAuxClick={(event) => {
               if (event.button === 1) {
                 event.preventDefault();

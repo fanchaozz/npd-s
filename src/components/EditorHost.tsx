@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { EditorView } from "@codemirror/view";
-import { applyHighlight, createEditor } from "../editor";
+import { applyHighlight, createEditor, type CursorInfo } from "../editor";
 import type { Highlight, Tab } from "../types";
 
 interface EditorHostProps {
@@ -10,14 +10,23 @@ interface EditorHostProps {
   onMount: (id: string, view: EditorView) => void;
   onDirty: (id: string) => void;
   onSettledText: (id: string, text: string) => void;
+  onCursorChange?: (id: string, cursor: CursorInfo) => void;
 }
 
-export function EditorHost({ tab, active, highlight, onMount, onDirty, onSettledText }: EditorHostProps) {
+export function EditorHost({
+  tab,
+  active,
+  highlight,
+  onMount,
+  onDirty,
+  onSettledText,
+  onCursorChange,
+}: EditorHostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const initialText = useRef(tab.text);
-  const hooks = useRef({ onMount, onDirty, onSettledText, id: tab.id });
-  hooks.current = { onMount, onDirty, onSettledText, id: tab.id };
+  const hooks = useRef({ onMount, onDirty, onSettledText, onCursorChange, id: tab.id });
+  hooks.current = { onMount, onDirty, onSettledText, onCursorChange, id: tab.id };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -25,6 +34,7 @@ export function EditorHost({ tab, active, highlight, onMount, onDirty, onSettled
     const view = createEditor(host, initialText.current, {
       onChange: () => hooks.current.onDirty(hooks.current.id),
       onSettledText: (text) => hooks.current.onSettledText(hooks.current.id, text),
+      onCursorChange: (cursor) => hooks.current.onCursorChange?.(hooks.current.id, cursor),
     });
     viewRef.current = view;
     hooks.current.onMount(hooks.current.id, view);

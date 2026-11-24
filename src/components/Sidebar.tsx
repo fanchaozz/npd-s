@@ -28,6 +28,7 @@ interface SidebarProps {
   onForgetRecent: (path: string) => void;
   onRequestCreateGroup: (path?: string) => void;
   onCopyPath: (path: string) => void;
+  onRevealInExplorer?: (path: string) => void;
   createRequest: { token: number; path?: string };
 }
 
@@ -164,6 +165,9 @@ export function Sidebar(props: SidebarProps) {
   const fileMenu = (path: string, groupId?: string): MenuItem[] => [
     { label: "打开", onClick: () => props.onOpen(path) },
     { label: "复制完整路径", onClick: () => props.onCopyPath(path) },
+    ...(props.onRevealInExplorer
+      ? [{ label: "在资源管理器中显示", onClick: () => props.onRevealInExplorer?.(path) }]
+      : []),
     {
       label: "添加到分组",
       children: [

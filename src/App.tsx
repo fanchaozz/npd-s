@@ -7,7 +7,7 @@ import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icon
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
-import { openGotoLine, openSearchInView } from "./editor";
+import { openGotoLine, openSearchInView, type CursorInfo } from "./editor";
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
@@ -46,7 +46,7 @@ function highlightNote(highlight: Highlight): string | null {
     case "too_many_spans":
       return "语法高亮结果过多，已截断";
     case "unsupported":
-      return "该文件类型暂无语法高亮";
+      return null;
     case "no_spans":
       return null;
     default:
@@ -86,6 +86,7 @@ export default function App() {
     return initial;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
 
   const views = useRef(new Map<string, EditorView>());
   const boardGetters = useRef(new Map<string, () => string>());
@@ -343,6 +344,58 @@ export default function App() {
     });
   }, []);
 
+  const closeTabs = useCallback(async (idsToClose: string[]) => {
+    for (const id of idsToClose) {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) continue;
+      if (tab.dirty) {
+        const discard = await ipc.confirmDialog(
+          `“${tab.name}”有未保存的修改，确定关闭吗？`,
+          "关闭标签",
+        );
+        if (!discard) continue;
+      }
+      if (tab.kind === "untitled") {
+        await ipc.draftDelete(id).catch(() => undefined);
+      }
+      views.current.delete(id);
+      boardGetters.current.delete(id);
+      seqRef.current.delete(id);
+      window.clearTimeout(settleTimers.current.get(id));
+      settleTimers.current.delete(id);
+    }
+    const set = new Set(idsToClose);
+    const remaining = tabsRef.current.filter((item) => !set.has(item.id));
+    setTabs(remaining);
+    setActiveId((current) => {
+      if (current && !set.has(current)) return current;
+      return remaining.length > 0 ? remaining[0].id : null;
+    });
+  }, []);
+
+  const closeOtherTabs = useCallback(
+    (targetId: string) => {
+      const others = tabsRef.current.filter((t) => t.id !== targetId).map((t) => t.id);
+      void closeTabs(others);
+    },
+    [closeTabs],
+  );
+
+  const closeRightTabs = useCallback(
+    (targetId: string) => {
+      const idx = tabsRef.current.findIndex((t) => t.id === targetId);
+      if (idx < 0) return;
+      const rights = tabsRef.current.slice(idx + 1).map((t) => t.id);
+      void closeTabs(rights);
+    },
+    [closeTabs],
+  );
+
+  const closeSavedTabs = useCallback(() => {
+    const saved = tabsRef.current.filter((t) => !t.dirty).map((t) => t.id);
+    void closeTabs(saved);
+  }, [closeTabs]);
+
   const reloadTab = useCallback(
     async (id: string) => {
       const tab = tabsRef.current.find((item) => item.id === id);
@@ -416,6 +469,20 @@ export default function App() {
     }
   }, []);
 
+  // Copies the resolved path so it can be pasted into Explorer or a shell.
+  const copyPath = useCallback(async (path: string) => {
+    try {
+      const absolute = await ipc.absPath(path);
+      setFlash((await copyText(absolute)) ? `已复制 ${absolute}` : "复制失败");
+    } catch (error) {
+      setFlash(`复制失败：${String(error)}`);
+    }
+  }, []);
+
+  const revealInExplorer = useCallback((path: string) => {
+    ipc.showInFolder(path).catch((error) => setNotice(String(error)));
+  }, []);
+
   const editorMenu = useCallback(
     (tab: Tab): MenuItem[] => {
       const view = () => views.current.get(tab.id);
@@ -437,6 +504,31 @@ export default function App() {
           shortcut: "Ctrl+Shift+F",
           disabled: !canFormat(tab),
           onClick: () => void formatDocument(tab.id),
+        },
+        { label: "", separator: true },
+        {
+          label: "查找…",
+          shortcut: "Ctrl+F",
+          onClick: () => {
+            const v = view();
+            if (v) openSearchInView(v);
+          },
+        },
+        {
+          label: "替换…",
+          shortcut: "Ctrl+R",
+          onClick: () => {
+            const v = view();
+            if (v) openSearchInView(v, true);
+          },
+        },
+        {
+          label: "转到行…",
+          shortcut: "Ctrl+G",
+          onClick: () => {
+            const v = view();
+            if (v) openGotoLine(v);
+          },
         },
         { label: "", separator: true },
         {
@@ -464,6 +556,19 @@ export default function App() {
           },
         },
         { label: "", separator: true },
+        ...(tab.path
+          ? [
+              {
+                label: "复制完整路径",
+                onClick: () => void copyPath(tab.path!),
+              },
+              {
+                label: "在资源管理器中显示",
+                onClick: () => void revealInExplorer(tab.path!),
+              },
+              { label: "", separator: true },
+            ]
+          : []),
         {
           label: tab.kind === "untitled" ? "保存到指定路径…" : "保存",
           shortcut: "Ctrl+S",
@@ -471,7 +576,7 @@ export default function App() {
         },
       ];
     },
-    [formatDocument, saveTab],
+    [copyPath, formatDocument, revealInExplorer, saveTab],
   );
 
   const applyData = useCallback((promise: Promise<AppData>) => {
@@ -485,6 +590,10 @@ export default function App() {
     },
     [updateTab],
   );
+
+  const onCursorChange = useCallback((id: string, cursor: CursorInfo) => {
+    setCursors((prev) => ({ ...prev, [id]: cursor }));
+  }, []);
 
   const onSettledText = useCallback(
     (id: string, text: string) => {
@@ -545,15 +654,45 @@ export default function App() {
     [newBoard, newFile],
   );
 
-  // Copies the resolved path so it can be pasted into Explorer or a shell.
-  const copyPath = useCallback(async (path: string) => {
-    try {
-      const absolute = await ipc.absPath(path);
-      setFlash((await copyText(absolute)) ? `已复制 ${absolute}` : "复制失败");
-    } catch (error) {
-      setFlash(`复制失败：${String(error)}`);
-    }
-  }, []);
+  const tabMenu = useCallback(
+    (tab: Tab): MenuItem[] => {
+      const idx = tabsRef.current.findIndex((t) => t.id === tab.id);
+      const hasRight = idx >= 0 && idx < tabsRef.current.length - 1;
+      const hasOthers = tabsRef.current.length > 1;
+      const hasSaved = tabsRef.current.some((t) => !t.dirty);
+
+      return [
+        { label: "关闭标签", shortcut: "Ctrl+W", onClick: () => void closeTab(tab.id) },
+        {
+          label: "关闭其他标签",
+          disabled: !hasOthers,
+          onClick: () => closeOtherTabs(tab.id),
+        },
+        {
+          label: "关闭右侧标签",
+          disabled: !hasRight,
+          onClick: () => closeRightTabs(tab.id),
+        },
+        {
+          label: "关闭已保存标签",
+          disabled: !hasSaved,
+          onClick: () => closeSavedTabs(),
+        },
+        { label: "", separator: true },
+        {
+          label: "复制完整路径",
+          disabled: !tab.path,
+          onClick: () => tab.path && void copyPath(tab.path),
+        },
+        {
+          label: "在资源管理器中显示",
+          disabled: !tab.path,
+          onClick: () => tab.path && void revealInExplorer(tab.path),
+        },
+      ];
+    },
+    [closeOtherTabs, closeRightTabs, closeSavedTabs, closeTab, copyPath, revealInExplorer],
+  );
 
   useEffect(() => {
     if (!flash) return;
@@ -562,6 +701,7 @@ export default function App() {
   }, [flash]);
 
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
+  const activeCursor = activeId ? cursors[activeId] : undefined;
 
   useEffect(() => {
     ipc.appState().then(setData).catch((error) => setNotice(String(error)));
@@ -799,6 +939,7 @@ export default function App() {
             onActivate={setActiveId}
             onClose={(id) => void closeTab(id)}
             onNew={openNewMenu}
+            onContextMenu={(event, tab) => openMenu(event, tabMenu(tab))}
           />
         </div>
 
@@ -844,6 +985,7 @@ export default function App() {
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
                 onCopyPath={(path) => void copyPath(path)}
+                onRevealInExplorer={(path) => void revealInExplorer(path)}
                 onRequestCreateGroup={(path) => {
                   pendingGroupPath.current = path;
                   setCreateRequest((request) => ({ token: request.token + 1, path }));
@@ -886,6 +1028,7 @@ export default function App() {
                   <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> 格式化文档</li>
                   <li><kbd>Ctrl</kbd> + <kbd>F</kbd> 查找</li>
                   <li><kbd>Ctrl</kbd> + <kbd>R</kbd> 替换</li>
+                  <li><kbd>Ctrl</kbd> + <kbd>G</kbd> 转到行</li>
                   <li><kbd>Ctrl</kbd> + <kbd>,</kbd> 偏好设置</li>
                   <li><kbd>Ctrl</kbd> + <kbd>B</kbd> 隐藏/显示侧边栏</li>
                   <li><kbd>Ctrl</kbd> + <kbd>W</kbd> 关闭标签</li>
@@ -936,6 +1079,7 @@ export default function App() {
                     onMount={(id, view) => views.current.set(id, view)}
                     onDirty={onDirty}
                     onSettledText={onSettledText}
+                    onCursorChange={onCursorChange}
                   />
                 </div>
               );
@@ -965,6 +1109,22 @@ export default function App() {
               </span>
             </div>
             <div className="status-right">
+              {activeTab && activeCursor && activeTab.docType !== "board" && (
+                <button
+                  type="button"
+                  className="status-badge status-cursor-btn"
+                  title="点击转到行 (Ctrl+G)"
+                  onClick={() => {
+                    const v = views.current.get(activeTab.id);
+                    if (v) openGotoLine(v);
+                  }}
+                >
+                  <span>{`第 ${activeCursor.line} 行, 第 ${activeCursor.col} 列`}</span>
+                  {activeCursor.selectedChars > 0 && (
+                    <span className="status-selected">{` (已选 ${activeCursor.selectedChars} 字符)`}</span>
+                  )}
+                </button>
+              )}
               {activeTab && (
                 <>
                   <span className="status-badge status-lang">

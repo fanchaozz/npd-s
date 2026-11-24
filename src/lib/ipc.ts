@@ -168,3 +168,9 @@ export async function confirmDialog(message: string, title = "确认"): Promise<
   const { ask } = await import("@tauri-apps/plugin-dialog");
   return ask(message, { title });
 }
+
+export async function showInFolder(path: string): Promise<void> {
+  if (!internals) return;
+  await call<void>("show_in_folder", { path });
+}
+
