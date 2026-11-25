@@ -555,6 +555,11 @@ input {
   position: relative;
   transition: background-color 0.1s ease, color 0.1s ease;
 }
+body.dragging-group {
+  user-select: none;
+  cursor: grabbing;
+}
+
 .group.dragging {
   opacity: 0.5;
 }

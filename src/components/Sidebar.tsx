@@ -233,6 +233,8 @@ export function Sidebar(props: SidebarProps) {
         if (Math.abs(event.clientX - state.x) < 5 && Math.abs(event.clientY - state.y) < 5) return;
         state.active = true;
         setDragGroupId(state.id);
+        // 拖动期间禁止选中文本，否则扫过文件列表会高亮一片
+        document.body.classList.add("dragging-group");
       }
       event.preventDefault();
       const element = document.elementFromPoint(event.clientX, event.clientY);
@@ -245,6 +247,7 @@ export function Sidebar(props: SidebarProps) {
       groupDrag.current = null;
       setDragGroupId(null);
       setDropGroupId(null);
+      document.body.classList.remove("dragging-group");
       if (!state?.active) return;
       dragClick.current = true;
 
