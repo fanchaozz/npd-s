@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MenuItem } from "./ContextMenu";
 import {
   FileIcon,
@@ -139,6 +139,16 @@ export function Sidebar(props: SidebarProps) {
   const { data, activePath } = props;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dragGroupId, setDragGroupId] = useState<string | null>(null);
+  const [dropGroupId, setDropGroupId] = useState<string | null>(null);
+  const groupDrag = useRef<{ id: string; x: number; y: number; active: boolean } | null>(null);
+  const dragClick = useRef(false);
+  const dragState = useRef<{ groups: AppData["groups"]; drop: string | null; onReorder?: (ids: string[]) => void }>({
+    groups: [],
+    drop: null,
+  });
+  dragState.current.groups = data.groups;
+  dragState.current.drop = dropGroupId;
+  dragState.current.onReorder = props.onReorderGroups;
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "tree" ? "tree" : "flat"));
   const [creating, setCreating] = useState(false);
@@ -201,6 +211,61 @@ export function Sidebar(props: SidebarProps) {
           { label: "从近期文件移除", onClick: () => props.onForgetRecent(path) },
         ]),
   ];
+
+  // 分组拖动排序：用指针事件而非 HTML5 DnD，WebView2 里后者起不了拖
+  const startGroupDrag = (event: React.PointerEvent, id: string) => {
+    if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("input")) return;
+    groupDrag.current = { id, x: event.clientX, y: event.clientY, active: false };
+  };
+
+  const consumeDragClick = () => {
+    const dragged = dragClick.current;
+    dragClick.current = false;
+    return dragged;
+  };
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const state = groupDrag.current;
+      if (!state) return;
+      if (!state.active) {
+        if (Math.abs(event.clientX - state.x) < 5 && Math.abs(event.clientY - state.y) < 5) return;
+        state.active = true;
+        setDragGroupId(state.id);
+      }
+      event.preventDefault();
+      const element = document.elementFromPoint(event.clientX, event.clientY);
+      const target = element?.closest("[data-group-id]")?.getAttribute("data-group-id") ?? null;
+      setDropGroupId(target && target !== state.id ? target : null);
+    };
+
+    const up = () => {
+      const state = groupDrag.current;
+      groupDrag.current = null;
+      setDragGroupId(null);
+      setDropGroupId(null);
+      if (!state?.active) return;
+      dragClick.current = true;
+
+      const drop = dragState.current.drop;
+      const order = dragState.current.groups.map((group) => group.id);
+      const from = order.indexOf(state.id);
+      const to = drop ? order.indexOf(drop) : -1;
+      if (from < 0 || to < 0 || from === to) return;
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      dragState.current.onReorder?.(order);
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
 
   // 缩进网格：每层 18px；行首 6px；目录 chevron 宽 14px + 间距 6px = 20px 占位。
   const INDENT = 18;
@@ -402,33 +467,15 @@ export function Sidebar(props: SidebarProps) {
                 data-group-id={group.id}
                 className={`group${fileDrag.drag?.targetGroupId === group.id ? " drop-target" : ""}${
                   dragGroupId === group.id ? " dragging" : ""
-                }`}
-                onDragOver={(event) => {
-                  if (!dragGroupId) return;
-                  event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  if (!dragGroupId) return;
-                  event.preventDefault();
-                  const order = data.groups.map((item) => item.id);
-                  const from = order.indexOf(dragGroupId);
-                  const to = order.indexOf(group.id);
-                  setDragGroupId(null);
-                  if (from < 0 || to < 0 || from === to) return;
-                  order.splice(to, 0, order.splice(from, 1)[0]);
-                  props.onReorderGroups?.(order);
-                }}
+                }${dropGroupId === group.id ? " drop-here" : ""}`}
               >
                 <header
                   className="group-head"
-                  draggable
-                  onDragStart={(event) => {
-                    setDragGroupId(group.id);
-                    event.dataTransfer.effectAllowed = "move";
-                    event.dataTransfer.setData("text/plain", group.id);
+                  onPointerDown={(event) => startGroupDrag(event, group.id)}
+                  onClick={() => {
+                    if (consumeDragClick()) return;
+                    setCollapsed((c) => ({ ...c, [group.id]: !isCollapsed }));
                   }}
-                  onDragEnd={() => setDragGroupId(null)}
-                  onClick={() => setCollapsed((c) => ({ ...c, [group.id]: !isCollapsed }))}
                   onContextMenu={(event) => props.onMenu(event, groupMenu(group.id))}
                 >
                   <span className="group-chevron">

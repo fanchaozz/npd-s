@@ -257,13 +257,6 @@ input {
   color: var(--accent);
 }
 
-.app-brand {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text);
-}
-
 .header-tabs {
   display: flex;
   align-items: center;
@@ -563,11 +556,17 @@ input {
   transition: background-color 0.1s ease, color 0.1s ease;
 }
 .group.dragging {
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
-.group-head[draggable="true"] {
+.group.drop-here > .group-head {
+  background: var(--accent-soft);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.group-head {
   cursor: grab;
+  user-select: none;
 }
 
 /* 磁盘上已不存在的近期文件：整体淡显，不阻断点击（仍可看到路径） */

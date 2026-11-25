@@ -936,6 +936,14 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [flash]);
 
+  // 提示条自动消失，出错类信息多留一会儿；期间点击仍可立即关闭
+  useEffect(() => {
+    if (!notice) return;
+    const isProblem = /失败|错误|无法|不可用|不存在/.test(notice);
+    const timer = window.setTimeout(() => setNotice(null), isProblem ? 5000 : 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
   const activeCursor = activeId ? cursors[activeId] : undefined;
 
@@ -1264,7 +1272,7 @@ export default function App() {
 
   return (
     <div className="app">
-      {/* 现代一体化顶栏：整合应用标识、侧栏开关、多标签页与快速操作 */}
+      {/* 一体化顶栏：侧栏开关、多标签页与快速操作（标识已在系统标题栏，不重复展示） */}
       <header className="header-bar">
         <div className="header-left">
           <button
@@ -1276,7 +1284,6 @@ export default function App() {
           >
             <IconSidebar size={16} />
           </button>
-          <span className="app-brand" title="npd-s 文档工作台">npd-s</span>
         </div>
 
         <div className="header-tabs">
