@@ -1338,30 +1338,49 @@ export default function App() {
     const startX = event.clientX;
     const startWidth = sidebarWidth;
     const move = (moveEvent: MouseEvent) => {
+      // 在窗口外松开时收不到 mouseup，靠按键状态收尾，否则界面会一直跟着鼠标动
+      if (moveEvent.buttons === 0) {
+        stop();
+        return;
+      }
       setSidebarWidth(Math.min(520, Math.max(180, startWidth + moveEvent.clientX - startX)));
     };
     const stop = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", stop);
+      window.removeEventListener("blur", stop);
+      document.body.classList.remove("resizing");
     };
+    document.body.classList.add("resizing");
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", stop);
+    window.addEventListener("blur", stop);
   };
 
   const startOutlineResize = (event: React.MouseEvent) => {
     event.preventDefault();
     const startX = event.clientX;
     const startWidth = outlineWidth;
+    let width = outlineWidth;
     const move = (moveEvent: MouseEvent) => {
-      setOutlineWidth(Math.min(460, Math.max(160, startWidth - (moveEvent.clientX - startX))));
+      if (moveEvent.buttons === 0) {
+        stop();
+        return;
+      }
+      width = Math.min(460, Math.max(160, startWidth - (moveEvent.clientX - startX)));
+      setOutlineWidth(width);
     };
     const stop = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", stop);
-      localStorage.setItem(OUTLINE_WIDTH_KEY, String(outlineWidth));
+      window.removeEventListener("blur", stop);
+      document.body.classList.remove("resizing");
+      localStorage.setItem(OUTLINE_WIDTH_KEY, String(width));
     };
+    document.body.classList.add("resizing");
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", stop);
+    window.addEventListener("blur", stop);
   };
 
   return (
@@ -1792,14 +1811,17 @@ export default function App() {
                 setActiveHeading(entry.id);
                 setOutlineScroll((current) => ({ id: entry.id, token: (current?.token ?? 0) + 1 }));
                 const tab = activeTab;
-                if (!tab) return;
-                if (tab.view === "preview") return;
-                const view = views.current.get(tab.id);
-                if (!view) return;
-                const line = Math.min(Math.max(1, entry.line), view.state.doc.lines);
-                const target = view.state.doc.line(line);
-                view.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
-                view.focus();
+                if (!tab || tab.view === "preview") return;
+                try {
+                  const view = views.current.get(tab.id);
+                  if (!view) return;
+                  const line = Math.min(Math.max(1, entry.line), view.state.doc.lines);
+                  const target = view.state.doc.line(line);
+                  view.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
+                  view.focus();
+                } catch (error) {
+                  setNotice(`跳转失败：${String(error)}`);
+                }
               }}
             />
           </>

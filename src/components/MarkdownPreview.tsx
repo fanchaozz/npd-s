@@ -39,24 +39,34 @@ export function MarkdownPreview({
   // 目录点击触发的滚动期间不回写高亮，否则点文末标题会被上半屏的标题顶掉
   const suppressUntil = useRef(0);
 
-  const html = useMemo(
-    () =>
-      renderMarkdown(text, {
+  const html = useMemo(() => {
+    try {
+      return renderMarkdown(text, {
         resolveImage: (src) => {
           const absolute = joinPath(fileDir, src);
           if (!absolute) return null;
-          return isDesktop ? convertFileSrc(absolute) : null;
+          try {
+            return isDesktop ? convertFileSrc(absolute) : null;
+          } catch {
+            return null;
+          }
         },
-      }),
-    [fileDir, text],
-  );
+      });
+    } catch (error) {
+      return `<pre class="markdown-error">渲染失败：${String(error)}</pre>`;
+    }
+  }, [fileDir, text]);
 
   useEffect(() => {
     if (!scrollRequest) return;
+    const scroller = scrollRef.current;
     const element = hostRef.current?.querySelector<HTMLElement>(`#${CSS.escape(scrollRequest.id)}`);
-    if (!element) return;
+    if (!scroller || !element) return;
     suppressUntil.current = performance.now() + 800;
-    element.scrollIntoView({ behavior: "smooth", block: "start" });
+    // 只滚自己的容器，避免把整页/外层布局一起带走
+    const offset =
+      element.getBoundingClientRect().top - hostRef.current!.getBoundingClientRect().top;
+    scroller.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
   }, [scrollRequest, html]);
 
   // 滚动时把最靠上、且已越过顶部的标题记为当前标题
@@ -66,10 +76,11 @@ export function MarkdownPreview({
     const scroller = scrollRef.current;
     if (!host || !scroller) return;
     const headings = host.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]");
-    const top = scroller.scrollTop + 48;
+    // 用视口坐标比较，避免依赖 offsetParent 是哪一层定位元素
+    const limit = scroller.getBoundingClientRect().top + 48;
     let current = "";
     for (const heading of Array.from(headings)) {
-      if (heading.offsetTop <= top) current = heading.id;
+      if (heading.getBoundingClientRect().top <= limit) current = heading.id;
       else break;
     }
     if (current) activeCallback.current?.(current);

@@ -247,6 +247,11 @@ export function Sidebar(props: SidebarProps) {
     const move = (event: PointerEvent) => {
       const state = groupDrag.current;
       if (!state) return;
+      // 在窗口外松开时收不到 pointerup，靠按键状态收尾
+      if (event.buttons === 0) {
+        up();
+        return;
+      }
       if (!state.active) {
         if (Math.abs(event.clientX - state.x) < 5 && Math.abs(event.clientY - state.y) < 5) return;
         state.active = true;
