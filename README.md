@@ -29,7 +29,7 @@
 - **Markdown 大纲**：右侧大纲面板按标题层级列出全文（`H1`–`H6` 淡色标记 + 逐级缩进），可搜索筛选、可拖动分栏宽度、可整栏隐藏（`Ctrl+Shift+O`）；源码视图点条目跳到对应行，阅读视图点条目平滑滚动到该标题，手动滚动时高亮自动跟随视口位置。
 - **Markdown 源码提示**：源码视图里 `#` 标题按层级放大加粗、`>` 引用整行加引导底色、围栏代码块整段淡底、列表行轻量标记，写文档时结构一眼可辨。
 - **语言切换**：状态栏右侧下拉框可手动指定语法高亮语言（自动 / 纯文本 / 各内置语言），与文件扩展名无关，便于给 `.txt`、`.conf` 之类套用 Java、JSON 等配色。
-- **自动识别**：选“自动”时先按扩展名判断；扩展名不认识（未命名标签、`.txt` 等）则按内容嗅探，识别 JSON / XML / HTML / JSP / Java / Python / SQL / Markdown / properties。以 `<` 开头的文本会用 XML 语法试解析，无错误即当作 XML，所以 `<ttroot>…</ttroot>` 这类无声明片段也能识别。
+- **自动识别**：选“自动”时先按扩展名判断；扩展名不认识（未命名标签、`.txt` 等）则按内容嗅探，识别 JSON / XML / HTML / JSP / Java / Python / JavaScript / SQL / Markdown / properties。以 `<` 开头的文本会用 XML 语法试解析，无错误即当作 XML，所以 `<ttroot>…</ttroot>` 这类无声明片段也能识别。
 - **一键格式化**：编辑器内右键“格式化文档”（或 `Ctrl+Shift+F`）。支持 JSON、XML、HTML、YAML、SQL、properties 六类：JSON 只重排空白、保留数字与字符串转义原文；XML 整篇重建、纯文本元素保持单行；HTML 只重排标签行、正文与 `script`/`pre` 内容不动；YAML 只调缩进、跨行标量与块标量原样保留；SQL 按子句断行并做括号缩进；properties 归一成 `key=value`、注释与续行原样保留。Java、JSP 等暂无实现，菜单项会置灰。
   - JSON：重排缩进且不改变任何字面量（数字写法、转义、键顺序原样保留），空对象/空数组保持紧凑。
   - XML：整篇重建，每个元素一行；只含文本的元素保持单行，`<x/>` 原样保留；标签不匹配会报错而不是强行排版。
@@ -89,10 +89,11 @@
 | 语言 | 扩展名 | 实现 |
 | --- | --- | --- |
 | JSON | `.json` | tree-sitter-json |
-| HTML | `.html` `.htm` | tree-sitter-html |
+| HTML | `.html` `.htm` | tree-sitter-html；`<script>` 正文另用 JavaScript 语法着色 |
+| JavaScript | `.js` `.mjs` `.cjs` `.jsx` | tree-sitter-javascript（含 JSX） |
 | Java | `.java` | tree-sitter-java |
 | XML | `.xml` `.xsl` `.xslt` `.pom` | tree-sitter-xml |
-| JSP | `.jsp` | HTML 掩码 + 脚本块送 Java 语法（`<% %>` / `<%= %>` / `<%! %>` / `<%-- --%>`） |
+| JSP | `.jsp` | HTML 掩码 + 脚本块送 Java 语法（`<% %>` / `<%= %>` / `<%! %>` / `<%-- --%>`），`<script>` 正文再送 JavaScript 语法（`src=` 外链脚本跳过） |
 | Properties | `.properties` `.conf` `.cfg` `.ini` `.env` | tree-sitter-properties |
 | Markdown | `.md` `.markdown` | tree-sitter-md（block + inline 双 grammar） |
 | Python | `.py` `.pyw` | tree-sitter-python |

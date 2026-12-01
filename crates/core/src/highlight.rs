@@ -58,6 +58,13 @@ fn builtin() -> Vec<LangSpec> {
         spec("json", "JSON", &["json"], tree_sitter_json::LANGUAGE.into(), tree_sitter_json::HIGHLIGHTS_QUERY),
         spec("html", "HTML", &["html", "htm"], tree_sitter_html::LANGUAGE.into(), tree_sitter_html::HIGHLIGHTS_QUERY),
         spec("java", "Java", &["java"], tree_sitter_java::LANGUAGE.into(), tree_sitter_java::HIGHLIGHTS_QUERY),
+        spec(
+            "javascript",
+            "JavaScript",
+            &["js", "mjs", "cjs", "jsx"],
+            tree_sitter_javascript::LANGUAGE.into(),
+            tree_sitter_javascript::HIGHLIGHT_QUERY,
+        ),
         spec("xml", "XML", &["xml", "xsl", "xslt", "pom"], xml, tree_sitter_xml::XML_HIGHLIGHT_QUERY),
         spec("python", "Python", &["py", "pyw"], tree_sitter_python::LANGUAGE.into(), tree_sitter_python::HIGHLIGHTS_QUERY),
         spec("yaml", "YAML", &["yaml", "yml"], tree_sitter_yaml::LANGUAGE.into(), tree_sitter_yaml::HIGHLIGHTS_QUERY),
@@ -119,6 +126,15 @@ fn sniff(text: &str) -> Option<&'static str> {
     }
     if lower.starts_with("# ") || lower.starts_with("## ") {
         return Some("markdown");
+    }
+
+    // JavaScript 没有独占的起始关键字，靠多个特征叠加判断，单个 `import ` 之类容易误伤
+    let js_signals = [
+        "const ", "let ", "var ", "=>", "function ", "console.", "===", "document.",
+        "window.", "require(", "module.exports", "export ",
+    ];
+    if js_signals.iter().filter(|signal| lower.contains(**signal)).count() >= 2 {
+        return Some("javascript");
     }
 
     let first_line = trimmed.lines().next().unwrap_or("").trim();
@@ -309,6 +325,73 @@ fn jsp_segments(src: &[u8]) -> Vec<(usize, usize, u8)> {
     segments
 }
 
+static JS_QUERY: OnceLock<Option<Query>> = OnceLock::new();
+
+fn js_query() -> Option<&'static Query> {
+    JS_QUERY
+        .get_or_init(|| {
+            let language: Language = tree_sitter_javascript::LANGUAGE.into();
+            Query::new(&language, tree_sitter_javascript::HIGHLIGHT_QUERY).ok()
+        })
+        .as_ref()
+}
+
+fn find_ci(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    let first = needle[0].to_ascii_lowercase();
+    let mut i = from;
+    while i + needle.len() <= haystack.len() {
+        if haystack[i].to_ascii_lowercase() == first
+            && haystack[i..i + needle.len()].eq_ignore_ascii_case(needle)
+        {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// HTML / JSP 里的 `<script>` 正文用 JS 语法二次解析：HTML grammar 把它当纯文本，
+/// 不额外处理的话整段脚本没有任何着色。
+fn highlight_script_blocks(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
+    let Some(query) = js_query() else {
+        return;
+    };
+    let language: Language = tree_sitter_javascript::LANGUAGE.into();
+    let mut parser = Parser::new();
+    if parser.set_language(&language).is_err() {
+        return;
+    }
+
+    let bytes = src.as_bytes();
+    let mut from = 0usize;
+    while let Some(open) = find_ci(bytes, b"<script", from) {
+        let Some(tag_end_rel) = src[open..].find('>') else {
+            break;
+        };
+        let tag_end = open + tag_end_rel;
+        let head = &src[open..tag_end].to_ascii_lowercase();
+        // 外链脚本没有正文可解析
+        let has_src = head.contains("src=");
+        let content_start = tag_end + 1;
+        let Some(close_rel) = find_ci(bytes, b"</script", content_start) else {
+            break;
+        };
+
+        if !has_src && close_rel > content_start {
+            let code = &bytes[content_start..close_rel];
+            if !code.iter().all(|b| b.is_ascii_whitespace()) {
+                if let Some(tree) = parser.parse(code, None) {
+                    collect(query, tree.root_node(), code, content_start, names, out);
+                }
+            }
+        }
+        from = close_rel + 1;
+    }
+}
+
 fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     let bytes = src.as_bytes();
     let segments = jsp_segments(bytes);
@@ -336,6 +419,8 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
             }
         }
     }
+
+    highlight_script_blocks(&masked, names, out);
 
     let java: Language = tree_sitter_java::LANGUAGE.into();
     let Ok(java_query) = Query::new(&java, tree_sitter_java::HIGHLIGHTS_QUERY) else {
@@ -653,6 +738,9 @@ pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
                 run_spec(spec, &masked, &mut names, &mut spans);
             } else {
                 run_spec(spec, text, &mut names, &mut spans);
+            }
+            if spec.id == "html" && text.to_ascii_lowercase().contains("<script") {
+                highlight_script_blocks(text, &mut names, &mut spans);
             }
             spec.id
         }

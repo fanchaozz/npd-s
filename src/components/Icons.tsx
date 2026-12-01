@@ -364,6 +364,27 @@ export function FileIcon({ path, size = 14, className = "" }: { path: string; si
     );
   }
 
+  // JavaScript / JSX
+  if (["js", "mjs", "cjs", "jsx"].includes(ext)) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#ca8a04"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`file-icon icon-js ${className}`}
+      >
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M10 9v4.5a1.5 1.5 0 0 1-3 0" />
+        <path d="M17 9.5c-.6-.5-2.5-.8-2.5.8 0 1.6 2.5.9 2.5 2.6 0 1.4-1.6 1.5-2.6.8" />
+      </svg>
+    );
+  }
+
   // XML / HTML / JSP
   if (["xml", "html", "htm", "jsp", "xsl", "xslt"].includes(ext)) {
     return (

@@ -267,3 +267,74 @@ fn yaml_placeholders_do_not_break_the_rest_of_the_file() {
     assert!(captures.contains(&"number"), "{captures:?}");
     assert!(captures.contains(&"boolean"), "{captures:?}");
 }
+
+fn capture_snippets(path: &str, text: &str) -> Vec<(String, String)> {
+    let h = highlight::highlight(path, text, None);
+    (0..h.spans.len())
+        .step_by(3)
+        .map(|i| {
+            let slice: String = text
+                .chars()
+                .skip(h.spans[i] as usize)
+                .take((h.spans[i + 1] - h.spans[i]) as usize)
+                .collect();
+            (h.captures[h.spans[i + 2] as usize].clone(), slice)
+        })
+        .collect()
+}
+
+#[test]
+fn javascript_files_are_highlighted() {
+    let text = "// 注释\nconst answer = 42;\nfunction greet(name) {\n  return `hi ${name}`;\n}\n";
+    let h = highlight::highlight("app.js", text, None);
+    assert_eq!(h.language, "javascript");
+
+    let pairs = capture_snippets("app.js", text);
+    assert!(pairs.iter().any(|(cap, s)| cap == "comment" && s.contains("// 注释")), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, s)| cap == "keyword" && s == "const"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, s)| cap == "number" && s == "42"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, s)| cap == "function" && s == "greet"), "{pairs:?}");
+}
+
+#[test]
+fn jsx_and_module_extensions_resolve_to_javascript() {
+    for path in ["a.jsx", "b.mjs", "c.cjs"] {
+        assert_eq!(highlight::highlight(path, "const a = 1;\n", None).language, "javascript");
+    }
+}
+
+#[test]
+fn script_blocks_in_html_get_javascript_highlights() {
+    let text = "<div id=\"a\">x</div>\n<script type=\"text/javascript\">\nconst items = [1,2];\nitems.forEach(x => console.log(x));\n</script>\n";
+    let pairs = capture_snippets("a.html", text);
+    assert!(pairs.iter().any(|(cap, s)| cap == "keyword" && s == "const"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, s)| cap == "function.method" && s == "forEach"), "{pairs:?}");
+    assert!(
+        pairs.iter().any(|(cap, s)| cap == "variable.builtin" && s == "console"),
+        "{pairs:?}"
+    );
+}
+
+#[test]
+fn script_blocks_in_jsp_get_javascript_highlights() {
+    let text = "<%@ page %>\n<html><body>\n<% String s = \"x\"; %>\n<script>\nvar total = 1 + 2;\n</script>\n</body></html>\n";
+    let pairs = capture_snippets("a.jsp", text);
+    assert!(pairs.iter().any(|(cap, s)| cap == "keyword" && s == "var"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, s)| cap == "variable" && s == "total"), "{pairs:?}");
+    // Java 片段仍然按 Java 解析
+    assert!(pairs.iter().any(|(cap, s)| cap == "type" && s == "String"), "{pairs:?}");
+}
+
+#[test]
+fn external_script_tags_are_not_parsed_as_javascript() {
+    let pairs = capture_snippets("a.html", "<script src=\"app.js\"></script><p>x</p>\n");
+    assert!(!pairs.iter().any(|(cap, _)| cap == "keyword"), "{pairs:?}");
+}
+
+#[test]
+fn javascript_is_sniffed_from_content() {
+    let text = "const cache = new Map();\nfunction load(key) {\n  return cache.get(key) ?? null;\n}\n";
+    assert_eq!(highlight::highlight("untitled", text, None).language, "javascript");
+    // 单行 `import os` 不该被当成 JS
+    assert_ne!(highlight::highlight("untitled", "import os\nx = 1\n", None).language, "javascript");
+}
