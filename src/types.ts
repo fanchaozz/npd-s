@@ -45,6 +45,8 @@ export interface Tab {
   kind: "file" | "untitled";
   /** Text editor or Excalidraw canvas; follows the file extension. */
   docType: "text" | "board";
+  /** Markdown 专用：源码 / 阅读视图，缺省为源码。 */
+  view?: "source" | "preview";
   path: string | null;
   name: string;
   text: string;

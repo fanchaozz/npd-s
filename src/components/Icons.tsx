@@ -513,6 +513,28 @@ export function IconSearch({ size = 15, className = "", ...props }: IconProps) {
   );
 }
 
+export function IconOutline({ size = 15, className = "", ...props }: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      {...props}
+    >
+      <path d="M4 6h16" />
+      <path d="M8 12h12" />
+      <path d="M8 18h8" />
+      <path d="M4 12h1.5M4 18h1.5" />
+    </svg>
+  );
+}
+
 export function IconTrash({ size = 13, className = "", ...props }: IconProps) {
   return (
     <svg

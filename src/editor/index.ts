@@ -16,6 +16,8 @@ import { VsCodeSearchPanel, openSearchInView } from "./searchPanel";
 import { gotoLine, openGotoLine } from "./gotoLine";
 import type { Highlight } from "../types";
 
+import { markdownDecorations } from "./markdownDecorations";
+
 export { openSearchInView, openGotoLine, gotoLine };
 
 /** 删除光标所在的整行（多行选区则删除覆盖到的所有行）。 */
@@ -185,6 +187,8 @@ interface EditorOptions {
   lineWrapping?: boolean;
   /** 制表符宽度，同时作用于 Tab 缩进与行内 Tab 显示宽度。 */
   tabSize?: number;
+  /** Markdown 文档额外显示标题/引用/列表的结构提示。 */
+  markdown?: boolean;
 }
 
 /** 自动换行与缩进宽度都要能随设置即时生效，因此单独放进可重配的 Compartment。 */
@@ -192,7 +196,11 @@ const layoutCompartment = new Compartment();
 
 function layoutExtension(options: EditorOptions) {
   const wrap = options.lineWrapping !== false;
-  return [wrap ? EditorView.lineWrapping : [], EditorState.tabSize.of(options.tabSize ?? 2)];
+  return [
+    wrap ? EditorView.lineWrapping : [],
+    EditorState.tabSize.of(options.tabSize ?? 2),
+    options.markdown ? markdownDecorations : [],
+  ];
 }
 
 export function reconfigureEditor(view: EditorView, options: EditorOptions): void {
@@ -251,6 +259,12 @@ export function createEditor(
               openSearchInView(v, true);
               return true;
             },
+            scope: "editor",
+          },
+          {
+            // Ctrl+/ 用于切换源码/阅读视图，这里吞掉默认的“切换注释”
+            key: "Mod-/",
+            run: () => true,
             scope: "editor",
           },
           {

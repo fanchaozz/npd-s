@@ -3,10 +3,13 @@ import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
 import { EditorHost } from "./components/EditorHost";
-import { FileIcon, IconSave, IconSettings, IconSidebar } from "./components/Icons";
+import { FileIcon, IconOutline, IconSave, IconSettings, IconSidebar } from "./components/Icons";
 import { SettingsModal } from "./components/SettingsModal";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { FolderSearch, type SearchTarget } from "./components/FolderSearch";
+import { MarkdownPreview } from "./components/MarkdownPreview";
+import { OutlinePane } from "./components/OutlinePane";
+import { parseOutline, type OutlineEntry } from "./lib/markdown";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { deleteCurrentLines, openGotoLine, openSearchInView, type CursorInfo } from "./editor";
@@ -18,6 +21,8 @@ import type { AppData, Highlight, LanguageInfo, Tab } from "./types";
 const SIDEBAR_KEY = "npds.sidebar.open";
 const WIDTH_KEY = "npds.sidebar.width";
 const POLL_MS = 4000;
+const OUTLINE_KEY = "npd.markdown.outline";
+const OUTLINE_WIDTH_KEY = "npd.markdown.outlineWidth";
 
 let idSeed = 0;
 
@@ -45,6 +50,18 @@ function compactDir(path: string | null): string {
   const parts = dir.split(/[\\/]/).filter(Boolean);
   if (parts.length <= 2) return dir;
   return `…${sep}${parts.slice(-2).join(sep)}`;
+}
+
+function isMarkdownTab(tab: Tab): boolean {
+  if (tab.docType !== "text") return false;
+  if (tab.highlight?.language === "markdown") return true;
+  return !!tab.path && /\.(md|markdown)$/i.test(tab.path);
+}
+
+function dirOf(path: string | null): string | null {
+  if (!path) return null;
+  const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return index > 0 ? path.slice(0, index) : null;
 }
 
 function getDisplayLanguage(tab: Tab, known: LanguageInfo[]): string {
@@ -111,6 +128,13 @@ export default function App() {
   const [folderSearch, setFolderSearch] = useState(false);
   const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
   const [missingPaths, setMissingPaths] = useState<Set<string>>(new Set());
+  const [outlineForced, setOutlineForced] = useState<boolean>(() => localStorage.getItem(OUTLINE_KEY) !== "0");
+  const [outlineScroll, setOutlineScroll] = useState<{ id: string; token: number } | null>(null);
+  const [activeHeading, setActiveHeading] = useState<string | null>(null);
+  const [outlineWidth, setOutlineWidth] = useState(() => {
+    const stored = Number(localStorage.getItem(OUTLINE_WIDTH_KEY));
+    return Number.isFinite(stored) && stored >= 160 ? stored : 240;
+  });
 
   const views = useRef(new Map<string, EditorView>());
   const boardGetters = useRef(new Map<string, () => string>());
@@ -944,7 +968,44 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  const toggleMarkdownView = useCallback(
+    (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab || !isMarkdownTab(tab)) return;
+      const next = tab.view === "preview" ? "source" : "preview";
+      updateTab(id, { view: next });
+      if (next === "source") {
+        // 阅读视图期间编辑器被隐藏，切回来时重新测量一次
+        requestAnimationFrame(() => views.current.get(id)?.requestMeasure());
+      }
+    },
+    [updateTab],
+  );
+
+  const toggleOutline = useCallback(() => {
+    setOutlineForced((current) => {
+      localStorage.setItem(OUTLINE_KEY, current ? "0" : "1");
+      return !current;
+    });
+  }, []);
+
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? null;
+
+  // 切换标签后清掉上一份文档的目录高亮，避免 id 撞车
+  useEffect(() => {
+    setActiveHeading(null);
+    setOutlineScroll(null);
+  }, [activeId]);
+
+  const outline = useMemo<OutlineEntry[]>(() => {
+    if (!activeTab || !isMarkdownTab(activeTab) || activeTab.status !== "ready") return [];
+    try {
+      return parseOutline(activeTab.text);
+    } catch {
+      return [];
+    }
+  }, [activeTab]);
+
   const activeCursor = activeId ? cursors[activeId] : undefined;
 
   useEffect(() => {
@@ -1213,10 +1274,27 @@ export default function App() {
         if (activeId) void formatDocument(activeId);
         return;
       }
+      if (key === "/" || key === "?") {
+        const tab = tabsRef.current.find((item) => item.id === activeId);
+        if (!tab || !isMarkdownTab(tab)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggleMarkdownView(tab.id);
+        return;
+      }
       if (key === "p") {
         event.preventDefault();
         event.stopPropagation();
         setQuickOpen((open) => !open);
+        return;
+      }
+      if (key === "o") {
+        if (!event.shiftKey) return;
+        const tab = tabsRef.current.find((item) => item.id === activeId);
+        if (!tab || !isMarkdownTab(tab)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggleOutline();
         return;
       }
       if (key === "h") {
@@ -1270,6 +1348,22 @@ export default function App() {
     window.addEventListener("mouseup", stop);
   };
 
+  const startOutlineResize = (event: React.MouseEvent) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = outlineWidth;
+    const move = (moveEvent: MouseEvent) => {
+      setOutlineWidth(Math.min(460, Math.max(160, startWidth - (moveEvent.clientX - startX))));
+    };
+    const stop = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", stop);
+      localStorage.setItem(OUTLINE_WIDTH_KEY, String(outlineWidth));
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", stop);
+  };
+
   return (
     <div className="app">
       {/* 一体化顶栏：侧栏开关、多标签页与快速操作（标识已在系统标题栏，不重复展示） */}
@@ -1298,6 +1392,37 @@ export default function App() {
         </div>
 
         <div className="header-right">
+          {activeTab && isMarkdownTab(activeTab) && activeTab.status === "ready" && (
+            <button
+              type="button"
+              className={`icon-button nav-toggle${outlineForced ? " active" : ""}`}
+              title="显示/隐藏大纲 (Ctrl+Shift+O)"
+              aria-label="显示/隐藏大纲"
+              onClick={toggleOutline}
+            >
+              <IconOutline size={15} />
+            </button>
+          )}
+          {activeTab && isMarkdownTab(activeTab) && activeTab.status === "ready" && (
+            <div className="view-switch" role="group" aria-label="Markdown 视图">
+              <button
+                type="button"
+                className={`view-switch-btn${activeTab.view !== "preview" ? " active" : ""}`}
+                title="源码视图"
+                onClick={() => activeTab.view === "preview" && toggleMarkdownView(activeTab.id)}
+              >
+                源码
+              </button>
+              <button
+                type="button"
+                className={`view-switch-btn${activeTab.view === "preview" ? " active" : ""}`}
+                title="阅读视图 (Ctrl+/)"
+                onClick={() => activeTab.view !== "preview" && toggleMarkdownView(activeTab.id)}
+              >
+                阅读
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className={`action-btn save-btn${activeTab?.dirty ? " dirty" : ""}`}
@@ -1421,6 +1546,10 @@ export default function App() {
                       <span className="key-desc">在文件夹中查找</span>
                     </li>
                     <li>
+                      <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>/</kbd></span>
+                      <span className="key-desc">Markdown 源码/阅读</span>
+                    </li>
+                    <li>
                       <span className="key-combo"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
                       <span className="key-desc">保存 / 另存为</span>
                     </li>
@@ -1475,8 +1604,19 @@ export default function App() {
                   </div>
                 );
               }
+              const previewing = isMarkdownTab(tab) && tab.view === "preview";
               return (
                 <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
+                  {previewing && (
+                    <MarkdownPreview
+                      text={tab.text}
+                      fileDir={dirOf(tab.path)}
+                      scrollRequest={tab.id === activeId ? outlineScroll : null}
+                      onActiveHeading={setActiveHeading}
+                      onOpenFile={(path) => void openPath(path)}
+                    />
+                  )}
+                  <div className="editor-stack" hidden={previewing}>
                   <EditorHost
                     tab={tab}
                     active={tab.id === activeId}
@@ -1484,11 +1624,13 @@ export default function App() {
                     initialCursor={cursors[tab.id]}
                     lineWrapping={settings.lineWrapping}
                     tabSize={settings.tabSize}
+                    markdown={isMarkdownTab(tab)}
                     onMount={(id, view) => views.current.set(id, view)}
                     onDirty={onDirty}
                     onSettledText={onSettledText}
                     onCursorChange={onCursorChange}
                   />
+                  </div>
                 </div>
               );
             })}
@@ -1637,6 +1779,31 @@ export default function App() {
             </div>
           </footer>
         </main>
+
+        {activeTab && isMarkdownTab(activeTab) && outlineForced && activeTab.status === "ready" && (
+          <>
+            <div className="outline-resizer" onMouseDown={startOutlineResize} />
+            <OutlinePane
+              width={outlineWidth}
+              entries={outline}
+              activeId={activeHeading}
+              onClose={toggleOutline}
+              onSelect={(entry) => {
+                setActiveHeading(entry.id);
+                setOutlineScroll((current) => ({ id: entry.id, token: (current?.token ?? 0) + 1 }));
+                const tab = activeTab;
+                if (!tab) return;
+                if (tab.view === "preview") return;
+                const view = views.current.get(tab.id);
+                if (!view) return;
+                const line = Math.min(Math.max(1, entry.line), view.state.doc.lines);
+                const target = view.state.doc.line(line);
+                view.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
+                view.focus();
+              }}
+            />
+          </>
+        )}
       </div>
 
       {menu && (

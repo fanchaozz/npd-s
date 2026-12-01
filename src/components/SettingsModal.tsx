@@ -473,6 +473,14 @@ export function SettingsModal({ isOpen, settings, onChange, onClose }: SettingsM
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>,</kbd></div>
                     </div>
                     <div className="shortcut-card highlight">
+                      <div className="shortcut-name">Markdown 源码/阅读</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>/</kbd></div>
+                    </div>
+                    <div className="shortcut-card">
+                      <div className="shortcut-name">Markdown 大纲</div>
+                      <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></div>
+                    </div>
+                    <div className="shortcut-card highlight">
                       <div className="shortcut-name">在文件夹中查找</div>
                       <div className="shortcut-keys"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>H</kbd></div>
                     </div>

@@ -42,6 +42,7 @@ interface SidebarProps {
 type ViewMode = "flat" | "tree";
 
 const VIEW_KEY = "npd.sidebar.view";
+const SECTIONS_KEY = "npd.sidebar.sections";
 
 interface DirNode {
   name: string;
@@ -138,6 +139,15 @@ function countFiles(node: DirNode): number {
 export function Sidebar(props: SidebarProps) {
   const { data, activePath } = props;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [sections, setSections] = useState<{ recents: boolean; groups: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem(SECTIONS_KEY);
+      if (raw) return { recents: false, groups: false, ...JSON.parse(raw) };
+    } catch {
+      /* ignore */
+    }
+    return { recents: false, groups: false };
+  });
   const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [dropGroupId, setDropGroupId] = useState<string | null>(null);
   const groupDrag = useRef<{ id: string; x: number; y: number; active: boolean } | null>(null);
@@ -217,6 +227,14 @@ export function Sidebar(props: SidebarProps) {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("input")) return;
     groupDrag.current = { id, x: event.clientX, y: event.clientY, active: false };
+  };
+
+  const toggleSection = (key: "recents" | "groups") => {
+    setSections((current) => {
+      const next = { ...current, [key]: !current[key] };
+      localStorage.setItem(SECTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
   };
 
   const consumeDragClick = () => {
@@ -388,12 +406,18 @@ export function Sidebar(props: SidebarProps) {
     <div className="sidebar">
       {/* 现代极简侧栏导航头：近期文件 + 快捷动作图标 */}
       <div className="sidebar-scroll">
-        <section className="sidebar-section">
+        <section className={`sidebar-section recents${sections.recents ? " collapsed" : ""}`}>
           <header className="section-title">
-            <div className="section-title-left">
+            <button
+              type="button"
+              className="section-toggle"
+              title={sections.recents ? "展开近期文件" : "折叠近期文件"}
+              onClick={() => toggleSection("recents")}
+            >
+              <IconChevron expanded={!sections.recents} size={10} />
               <span>近期文件</span>
               <span className="badge count">{data.recents.length}</span>
-            </div>
+            </button>
             <div className="section-actions">
               {props.onClearRecents && data.recents.length > 0 && (
                 <button
@@ -437,19 +461,27 @@ export function Sidebar(props: SidebarProps) {
             </div>
           </header>
 
-          {data.recents.length === 0 ? (
-            <p className="empty-hint">打开过的文件会出现在这里</p>
-          ) : (
-            fileList(data.recents.map((entry) => entry.path))
-          )}
+          <div className="section-body">
+            {data.recents.length === 0 ? (
+              <p className="empty-hint">打开过的文件会出现在这里</p>
+            ) : (
+              fileList(data.recents.map((entry) => entry.path))
+            )}
+          </div>
         </section>
 
-        <section className="sidebar-section">
+        <section className={`sidebar-section groups${sections.groups ? " collapsed" : ""}`}>
           <header className="section-title">
-            <div className="section-title-left">
+            <button
+              type="button"
+              className="section-toggle"
+              title={sections.groups ? "展开分组" : "折叠分组"}
+              onClick={() => toggleSection("groups")}
+            >
+              <IconChevron expanded={!sections.groups} size={10} />
               <span>分组</span>
               <span className="badge count">{data.groups.length}</span>
-            </div>
+            </button>
             <div className="section-actions">
               <button
                 type="button"
@@ -462,6 +494,7 @@ export function Sidebar(props: SidebarProps) {
             </div>
           </header>
 
+          <div className="section-body">
           {data.groups.map((group) => {
             const isCollapsed = collapsed[group.id] ?? false;
             return (
@@ -551,6 +584,7 @@ export function Sidebar(props: SidebarProps) {
               }}
             />
           )}
+          </div>
         </section>
       </div>
 

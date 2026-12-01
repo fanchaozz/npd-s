@@ -10,6 +10,7 @@ interface EditorHostProps {
   initialCursor?: { line: number; col: number };
   lineWrapping: boolean;
   tabSize: number;
+  markdown?: boolean;
   onMount: (id: string, view: EditorView) => void;
   onDirty: (id: string) => void;
   onSettledText: (id: string, text: string) => void;
@@ -23,6 +24,7 @@ export function EditorHost({
   initialCursor,
   lineWrapping,
   tabSize,
+  markdown = false,
   onMount,
   onDirty,
   onSettledText,
@@ -45,7 +47,7 @@ export function EditorHost({
         onSettledText: (text) => hooks.current.onSettledText(hooks.current.id, text),
         onCursorChange: (cursor) => hooks.current.onCursorChange?.(hooks.current.id, cursor),
       },
-      { lineWrapping, tabSize },
+      { lineWrapping, tabSize, markdown },
     );
     viewRef.current = view;
 
@@ -71,8 +73,8 @@ export function EditorHost({
   }, [highlight]);
 
   useEffect(() => {
-    if (viewRef.current) reconfigureEditor(viewRef.current, { lineWrapping, tabSize });
-  }, [lineWrapping, tabSize]);
+    if (viewRef.current) reconfigureEditor(viewRef.current, { lineWrapping, tabSize, markdown });
+  }, [lineWrapping, tabSize, markdown]);
 
   return <div className="editor-host" ref={hostRef} hidden={!active} />;
 }
