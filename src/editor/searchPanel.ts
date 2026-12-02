@@ -1,4 +1,4 @@
-import { EditorView, type Panel } from "@codemirror/view";
+import { EditorView, type Panel, type ViewUpdate } from "@codemirror/view";
 import { CharCategory } from "@codemirror/state";
 import {
   SearchQuery,
@@ -16,6 +16,9 @@ interface Match {
   from: number;
   to: number;
 }
+
+/** 面板实例登记表，供 Ctrl+F 用当前选区回填关键字。 */
+const panels = new WeakMap<EditorView, VsCodeSearchPanel>();
 
 function isWholeWord(view: EditorView, from: number, to: number): boolean {
   const state = view.state;
@@ -75,9 +78,11 @@ export class VsCodeSearchPanel implements Panel {
   /** Range captured by "在选区内查找"; null means search the whole document. */
   private scope: Match | null = null;
   private query: SearchQuery;
+  private countTimer: number | undefined;
 
   constructor(readonly view: EditorView) {
     this.query = getSearchQuery(view.state);
+    panels.set(view, this);
 
     this.dom = document.createElement("div");
     this.dom.className = "vscode-search-panel";
@@ -331,14 +336,47 @@ export class VsCodeSearchPanel implements Panel {
       }
     }
 
-    const total = this.currentMatches().length;
+    const matches = this.currentMatches();
+    const total = matches.length;
     if (total === 0) {
       this.countLabel.textContent = "无结果";
       this.countLabel.style.color = "var(--text-faint)";
-    } else {
-      this.countLabel.textContent = total >= 5000 ? "5000+ 处" : `共 ${total} 处`;
-      this.countLabel.style.color = "var(--text-dim)";
+      return;
     }
+
+    // 光标正好落在某个命中上时显示「第几个 / 总数」，否则只报总数
+    const selection = this.view.state.selection.main;
+    const index = selection.empty
+      ? -1
+      : matches.findIndex((match) => match.from === selection.from && match.to === selection.to);
+    const label = total >= 5000 ? "5000+" : String(total);
+    this.countLabel.textContent = index >= 0 ? `${index + 1}/${label}` : `共 ${label} 处`;
+    this.countLabel.style.color = index >= 0 ? "var(--text)" : "var(--text-dim)";
+  }
+
+  /** 选区变化（点选命中、上下条切换）后重新算序号，做一次节流。 */
+  private scheduleCount(): void {
+    if (this.countTimer !== undefined) return;
+    this.countTimer = window.setTimeout(() => {
+      this.countTimer = undefined;
+      this.updateCount();
+    }, 60);
+  }
+
+  /**
+   * Ctrl+F 时若编辑器里选了文本，就用它重新搜；返回是否真的换了关键字。
+   */
+  applySelectedText(): boolean {
+    const selection = this.view.state.selection.main;
+    if (selection.empty) return false;
+    const text = this.view.state.sliceDoc(selection.from, selection.to);
+    if (!text.trim() || text.includes("\n") || text.includes("\r") || text.length > 200) return false;
+    if (text === this.searchInput.value) return false;
+    this.searchInput.value = text;
+    this.commit();
+    this.searchInput.focus();
+    this.searchInput.select();
+    return true;
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -399,7 +437,9 @@ export class VsCodeSearchPanel implements Panel {
     this.searchInput.select();
   }
 
-  update(): void {
+  update(update: ViewUpdate): void {
+    if (update.selectionSet || update.docChanged) this.scheduleCount();
+
     const current = getSearchQuery(this.view.state);
     if (!current.eq(this.query)) {
       this.query = current;
@@ -411,6 +451,11 @@ export class VsCodeSearchPanel implements Panel {
       this.updateCount();
     }
     this.syncScopeButton();
+  }
+
+  destroy(): void {
+    if (this.countTimer !== undefined) window.clearTimeout(this.countTimer);
+    panels.delete(this.view);
   }
 
   get pos(): number {
@@ -427,6 +472,9 @@ export function openSearchInView(view: EditorView, withReplace = false): void {
   openSearchPanel(view);
   const panel = view.dom.querySelector(".vscode-search-panel") as HTMLElement | null;
   if (!panel) return;
+
+  // 有选区时以选区为关键字重搜，这是 Ctrl+F 最常见的操作路径
+  panels.get(view)?.applySelectedText();
 
   if (withReplace) {
     const replaceRow = panel.querySelector(".vs-replace-row") as HTMLElement | null;
