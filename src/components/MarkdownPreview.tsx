@@ -123,10 +123,15 @@ export function MarkdownPreview({
     scroller.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
   }, [scrollRequest, html]);
 
-  // Ctrl+F：打开查找栏并聚焦
+  // Ctrl+F：打开查找栏，并把阅读视图里选中的文字直接带进搜索框
   useEffect(() => {
     if (findToken <= 0) return;
     setFindOpen(true);
+
+    const selected = (window.getSelection()?.toString() ?? '').trim();
+    const usable = selected !== '' && !selected.includes("\n") && !selected.includes("\r") && selected.length <= 200;
+    if (usable) setQuery((prev) => (prev === selected ? prev : selected));
+
     const timer = window.setTimeout(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
