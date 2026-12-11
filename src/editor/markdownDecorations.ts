@@ -22,6 +22,7 @@ const decorations = {
   list: Decoration.line({ class: "cm-md-line cm-md-list" }),
   fence: Decoration.line({ class: "cm-md-line cm-md-fence" }),
   hr: Decoration.line({ class: "cm-md-line cm-md-hr" }),
+  frontMatter: Decoration.line({ class: "cm-md-line cm-md-frontmatter" }),
 };
 
 const HEADING = /^(#{1,6})(\s|$)/;
@@ -32,11 +33,27 @@ function build(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { doc } = view.state;
   let fence: string | null = null;
+  // 文档开头的 YAML front matter（`---` 包裹）整段淡化，和正文分隔开
+  let frontMatterEnd = 0;
+  if (doc.lines >= 3 && doc.line(1).text.trim() === "---") {
+    for (let number = 2; number <= doc.lines; number += 1) {
+      const value = doc.line(number).text.trim();
+      if (value === "---" || value === "...") {
+        frontMatterEnd = number;
+        break;
+      }
+    }
+  }
 
   for (let number = 1; number <= doc.lines; number += 1) {
     const line = doc.line(number);
     const text = line.text;
     const trimmed = text.trimStart();
+
+    if (number <= frontMatterEnd) {
+      builder.add(line.from, line.from, decorations.frontMatter);
+      continue;
+    }
 
     const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
     if (fence) {

@@ -130,6 +130,7 @@ export default function App() {
   const [missingPaths, setMissingPaths] = useState<Set<string>>(new Set());
   const [outlineForced, setOutlineForced] = useState<boolean>(() => localStorage.getItem(OUTLINE_KEY) !== "0");
   const [outlineScroll, setOutlineScroll] = useState<{ id: string; token: number } | null>(null);
+  const [previewFindToken, setPreviewFindToken] = useState(0);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const [outlineWidth, setOutlineWidth] = useState(() => {
     const stored = Number(localStorage.getItem(OUTLINE_WIDTH_KEY));
@@ -1257,6 +1258,13 @@ export default function App() {
         }
       }
       if ((key === "r" || (key === "f" && !event.shiftKey)) && activeId) {
+        const current = tabsRef.current.find((item) => item.id === activeId);
+        if (current && isMarkdownTab(current) && current.view === "preview") {
+          event.preventDefault();
+          event.stopPropagation();
+          setPreviewFindToken((token) => token + 1);
+          return;
+        }
         const view = views.current.get(activeId);
         if (view) {
           // Claim the key even when the panel is already visible; otherwise
@@ -1630,6 +1638,8 @@ export default function App() {
                     <MarkdownPreview
                       text={tab.text}
                       fileDir={dirOf(tab.path)}
+                      lineWrapping={settings.lineWrapping}
+                      findToken={tab.id === activeId ? previewFindToken : 0}
                       scrollRequest={tab.id === activeId ? outlineScroll : null}
                       onActiveHeading={setActiveHeading}
                       onOpenFile={(path) => void openPath(path)}
@@ -1718,6 +1728,14 @@ export default function App() {
                   <span className="status-badge status-lang">
                     {getDisplayLanguage(activeTab, languages)}
                   </span>
+                  <button
+                    type="button"
+                    className={`status-badge status-btn${settings.lineWrapping ? "" : " muted"}`}
+                    title={settings.lineWrapping ? "自动换行：开（点击关闭）" : "自动换行：关（点击开启）"}
+                    onClick={() => handleSettingsChange({ ...settings, lineWrapping: !settings.lineWrapping })}
+                  >
+                    自动换行
+                  </button>
                   <button
                     type="button"
                     className="status-badge status-btn"
