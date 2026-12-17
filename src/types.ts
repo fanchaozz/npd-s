@@ -119,3 +119,10 @@ export interface SearchOutcome {
   /** Scope actually searched; set by the caller for display. */
   root?: string;
 }
+
+/** 一个待打开的文件：普通文件路径，或 `npds://file/<path>:<line>` 深链。 */
+export interface OpenTarget {
+  path: string;
+  line?: number;
+  col?: number;
+}

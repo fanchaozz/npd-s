@@ -16,7 +16,7 @@ import { deleteCurrentLines, openGotoLine, openSearchInView, type CursorInfo } f
 import { copyText } from "./lib/clipboard";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
-import type { AppData, Highlight, LanguageInfo, Tab } from "./types";
+import type { AppData, Highlight, LanguageInfo, OpenTarget, Tab } from "./types";
 
 const SIDEBAR_KEY = "npds.sidebar.open";
 const WIDTH_KEY = "npds.sidebar.width";
@@ -307,12 +307,28 @@ export default function App() {
       const lineNo = Math.min(Math.max(1, line), view.state.doc.lines);
       const target = view.state.doc.line(lineNo);
       const from = Math.min(target.from + Math.max(0, column - 1), target.to);
-      const to = Math.min(from + Math.max(1, length), target.to);
+      const to = length > 0 ? Math.min(from + length, target.to) : from;
       view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
       view.focus();
     };
     apply(0);
   }, []);
+
+  // 深链打开：先开文件，再定位到行（不选中文字）
+  const openTarget = useCallback(
+    async (target: OpenTarget) => {
+      const id = await openPath(target.path);
+      if (!id || !target.line) return;
+      const tab = tabsRef.current.find((item) => item.id === id);
+      // 阅读视图看不到源码行，带行号的深链统一回到源码视图
+      if (tab && isMarkdownTab(tab) && tab.view === "preview") {
+        updateTab(id, { view: "source" });
+        requestAnimationFrame(() => views.current.get(id)?.requestMeasure());
+      }
+      jumpTo(id, target.line, target.col ?? 1, 0);
+    },
+    [jumpTo, openPath, updateTab],
+  );
 
   const openSearchHit = useCallback(
     async (target: SearchTarget) => {
@@ -1014,9 +1030,9 @@ export default function App() {
     ipc.languages().then(setLanguages).catch(() => undefined);
     ipc
       .initialFiles()
-      .then(async (paths) => {
-        if (paths && paths.length > 0) {
-          for (const path of paths) void openPath(path);
+      .then(async (targets) => {
+        if (targets && targets.length > 0) {
+          for (const target of targets) void openTarget(target);
           return;
         }
 
@@ -1092,7 +1108,7 @@ export default function App() {
         }
       })
       .catch(() => undefined);
-  }, [openPath, requestHighlight, settings.restoreSession]);
+  }, [openTarget, requestHighlight, settings.restoreSession]);
 
   useEffect(() => {
     ipc
@@ -1159,8 +1175,8 @@ export default function App() {
     let disposed = false;
     import("@tauri-apps/api/event")
       .then(({ listen }) =>
-        listen<string[]>("open_files", (event) => {
-          for (const path of event.payload) void openPath(path);
+        listen<OpenTarget[]>("open_files", (event) => {
+          for (const target of event.payload) void openTarget(target);
         }),
       )
       .then((fn) => {
@@ -1172,7 +1188,7 @@ export default function App() {
       disposed = true;
       unlisten?.();
     };
-  }, [openPath]);
+  }, [openTarget]);
 
   useEffect(() => {
     localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? "1" : "0");

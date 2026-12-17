@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use npd_core::deeplink::{self, OpenTarget};
 use npd_core::{drafts, files, format, highlight, search, Data, DraftStore, LanguageInfo, SessionData, Store};
 use tauri::{Emitter, Manager, State};
 
@@ -9,7 +10,7 @@ struct AppState {
     drafts: DraftStore,
 }
 
-struct OpenedFromCli(Vec<String>);
+struct OpenedFromCli(Vec<OpenTarget>);
 
 fn result_of(store: &Mutex<Store>, f: impl FnOnce(&mut Store) -> Result<(), String>) -> Result<Data, String> {
     let mut guard = store.lock().map_err(|_| "状态锁已损坏".to_string())?;
@@ -219,49 +220,52 @@ fn show_in_folder(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<String> {
+fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<OpenTarget> {
     files.0.clone()
 }
 
-/// Relative CLI arguments would otherwise land in recents verbatim and split the
-/// sidebar tree into a relative root next to the absolute one.
-fn absolute(path: &str) -> String {
-    let candidate = Path::new(path);
-    if candidate.is_absolute() {
-        return path.to_string();
-    }
-    std::env::current_dir()
-        .map(|cwd| cwd.join(candidate).to_string_lossy().to_string())
-        .unwrap_or_else(|_| path.to_string())
+/// 把当前 exe 注册为 `npds://` 协议处理器（HKCU，免管理员）；存在即覆盖，
+/// 这样便携版被挪到别的目录后下次启动会自动指向新位置。
+#[cfg(windows)]
+fn register_protocol() -> std::io::Result<()> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_string_lossy();
+    let exe = exe.strip_prefix(r"\\?\").unwrap_or(&exe);
+    let base = format!(r"Software\Classes\{}", deeplink::SCHEME);
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu.create_subkey(&base)?;
+    key.set_value("", &"URL:npd-s Protocol")?;
+    key.set_value("URL Protocol", &"")?;
+    let (icon, _) = key.create_subkey("DefaultIcon")?;
+    icon.set_value("", &format!("{},0", exe))?;
+    let (command, _) = key.create_subkey(r"shell\open\command")?;
+    command.set_value("", &format!("\"{}\" \"%1\"", exe))?;
+    Ok(())
 }
 
-fn files_from_args<I, S>(args: I) -> Vec<String>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<str>,
-{
-    args.into_iter()
-        .map(|a| a.as_ref().to_string())
-        .filter(|a| !a.starts_with('-'))
-        .filter(|a| Path::new(a).is_file())
-        .map(|a| absolute(&a))
-        .collect()
+#[cfg(not(windows))]
+fn register_protocol() -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         // Must come first so a second launch hands its arguments to this instance.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
             // argv[0] is the executable itself, which is not a file to open.
-            let paths = files_from_args(argv.into_iter().skip(1));
-            if !paths.is_empty() {
-                let _ = app.emit("open_files", paths);
+            let targets = deeplink::targets_from_args(argv.into_iter().skip(1), Path::new(&cwd));
+            if !targets.is_empty() {
+                let _ = app.emit("open_files", targets);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -272,7 +276,9 @@ pub fn run() {
                 store: Mutex::new(Store::open(config_dir.join("state.json"))),
                 drafts: DraftStore::new(drafts::default_dir(&config_dir)),
             });
-            let args = files_from_args(std::env::args().skip(1));
+            let _ = register_protocol();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let args = deeplink::targets_from_args(std::env::args().skip(1), &cwd);
             app.manage(OpenedFromCli(args));
             Ok(())
         })
@@ -310,19 +316,4 @@ pub fn run() {
         .expect("failed to run npd-s");
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn relative_cli_paths_become_absolute() {
-        let name = "npd_cli_probe.txt";
-        std::fs::write(name, b"x").unwrap();
-        let files = files_from_args(vec![name, "--ignored", "missing.txt"]);
-        std::fs::remove_file(name).ok();
-
-        assert_eq!(files.len(), 1, "{files:?}");
-        assert!(Path::new(&files[0]).is_absolute(), "{}", files[0]);
-        assert!(files[0].ends_with(name));
-    }
-}

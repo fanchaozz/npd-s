@@ -165,7 +165,7 @@ export async function mockMtimes(paths: string[]): Promise<(number | null)[]> {
   return paths.map((p) => files.get(p)?.mtime ?? null);
 }
 
-export async function mockInitialFiles(): Promise<string[]> {
+export async function mockInitialFiles(): Promise<import("../types").OpenTarget[]> {
   return [];
 }
 

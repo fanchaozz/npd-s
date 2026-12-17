@@ -1,4 +1,4 @@
-import type { AppData, Draft, FileDoc, Highlight, LanguageInfo, SaveResult } from "../types";
+import type { AppData, Draft, FileDoc, Highlight, LanguageInfo, OpenTarget, SaveResult } from "../types";
 
 const internals = "__TAURI_INTERNALS__" in window;
 
@@ -148,8 +148,8 @@ export async function removeFromGroup(id: string, path: string): Promise<AppData
     : (await mock()).mockRemoveFromGroup(id, path);
 }
 
-export async function initialFiles(): Promise<string[]> {
-  return internals ? call<string[]>("initial_files") : (await mock()).mockInitialFiles();
+export async function initialFiles(): Promise<OpenTarget[]> {
+  return internals ? call<OpenTarget[]>("initial_files") : (await mock()).mockInitialFiles();
 }
 
 export async function pickFile(): Promise<string | null> {
