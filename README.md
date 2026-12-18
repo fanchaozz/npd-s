@@ -43,10 +43,11 @@
   - HTML：只重排标签行的缩进，文本节点、`<script>`/`<pre>` 内容不动。
   - 编辑器右键另有「删除当前行」「转为大写」「转为小写」「排序选中行」，大小写与排序作用于选区，排序按 `zh-CN` 排序规则。
 - **画板文件**：`.excalidraw` 文件用 Excalidraw 画板打开（`Ctrl+Shift+N` 新建画板），编辑、保存、另存为、草稿恢复与文本文件走同一套流程。
+- **draw.io 图表**：`.drawio` 文件在应用内嵌的 **draw.io 编辑器**里打开，可在线画图；`+` 新建菜单里的「新建 draw.io 图表」新建空白图表。完整编辑器能力与 draw.io 网页版一致（图形库、连线、样式面板、多页标签、撤销/重做、导出图片等）；改动即标脏，画布内按 `Ctrl+S` 或应用「保存」写回磁盘；外部修改有提示并可重新加载；中文界面、随应用主题切换深浅色；未保存的新建图表走草稿恢复。
 - **草稿恢复**：新建未保存的标签会以 300ms 防抖持续落盘，关闭应用后重开自动恢复（含内容、语言选择、未保存标记）；显式关闭标签或另存成功后草稿即删除。
 - **语法高亮**：tree-sitter 解析，token 以 `Decoration.mark` 叠加到编辑器，配色走 CSS 变量，跟随系统明暗主题。
 - **日志分级**：`.log` 文件不走语法解析，改为逐行识别级别关键字并分级着色（`ERROR`/`FATAL` 红、`WARN` 琥珀、`INFO` 蓝、`DEBUG` 灰、`TRACE` 淡），行首 `YYYY-MM-DD HH:MM:SS(.mmm)` 时间戳淡显；级别按整词匹配，`WARNING` 不会被当成 `WARN`。
-- **界面与布局**：现代一体化顶栏（高度 38px），整合品牌、侧栏开关、多标签页与右侧保存胶囊；彻底消除旧版双层标题栏和重复的“打开文件”按钮。标签栏带文件类型专属色彩图标、关闭微按钮与 `+` 新建按钮（左键点击弹出选择菜单：新建文本文件 `Ctrl+N` / 新建画板 `Ctrl+Shift+N`，快捷键默认触发仍保持独立）。
+- **界面与布局**：现代一体化顶栏（高度 38px），整合品牌、侧栏开关、多标签页与右侧保存胶囊；彻底消除旧版双层标题栏和重复的“打开文件”按钮。标签栏带文件类型专属色彩图标、关闭微按钮与 `+` 新建按钮（左键点击弹出选择菜单：新建文本文件 `Ctrl+N` / 新建画板 `Ctrl+Shift+N` / 新建 draw.io 图表，快捷键默认触发仍保持独立）。
 - **侧边栏**：近期文件（按最近打开时间倒序）+ 自定义分组，两个分区各自滚动、标题可分别折叠（折叠状态记在本地），近期文件最多占半屏高度，再多就出现内部滚动条而不是把分组挤出视野；头部集成轻量动作组（新建、打开、平铺/树级切换，其中新建按钮同样左键弹菜单）；文件可拖入分组，或右键"添加到分组"；分组可折叠、重命名、删除，拖动分组标题可调整分组先后顺序；侧边栏可整体隐藏（`Ctrl+B`）且宽度可拖拽。
 - **侧边栏视图**：顶部按钮在“平铺 / 树级”之间切换。
   - 平铺视图：每个文件一行，右侧附带精炼目录。
@@ -119,6 +120,16 @@
 - 手绘字体离线可用：构建时把 `node_modules/@excalidraw/excalidraw/dist/prod/fonts`（14MB）复制到 `public/excalidraw/fonts`，并设置 `window.EXCALIDRAW_ASSET_PATH`，`public/excalidraw/` 不入库
 - 画板组件懒加载，只在打开画板标签时下载对应 chunk，文本编辑不受影响
 
+## draw.io 编辑器
+
+`.drawio` 走真实的 draw.io webapp（v32.0.2，Apache-2.0），而不是自研渲染：
+
+- 构建前由 `scripts/fetch-drawio-assets.mjs` 把 draw.io 编辑器子集（约 46MB：`index.html`、`js/app.min.js`、图形库、模板、样式、资源）准备到 `public/drawio/`（不入库）。来源优先级：`DRAWIO_WEBAPP_DIR` → 本机已装的 `@next-ai-drawio/mcp-server` 副本 → 缓存的 `draw.war` → 从 GitHub releases 下载并校验 SHA-256（许可证见 `scripts/drawio-license.txt`）
+- 标签页里是一个同源 iframe（`/drawio/index.html?embed=1&proto=json&spin=1&libraries=1&noSaveBtn=1&noExitBtn=1&saveAndExit=0&themes=1&lang=zh&dark=0|1`），走 draw.io 的 embed 协议：编辑器发 `init` 后宿主回 `load`（`autosave:1`）；编辑器改动回 `autosave` / `save` 事件，宿主据此标脏、防抖回写文本；保存时从最新 `autosave` 的 XML 取内容（复用画板的 `boardGetters` 通道）
+- iframe 里按 `Ctrl+S` 会发 `save` 事件，宿主直接保存到磁盘；应用侧的保存按钮、`Ctrl+S`、另存为、会话恢复、草稿恢复与文本/画板一致
+- 主题：`settings.theme`（含跟随系统）换算成 `dark=1/0` 传给编辑器，切换主题时 iframe 重载并把当前内容灌回
+- 外部文件变化提示「重新加载」时，把磁盘内容重新 `load` 进编辑器
+
 **为什么 JSP 要单独处理**：直接用 HTML grammar 解析 JSP 会产生大量 error node（`<% %>` 破坏标签结构）。做法是把脚本块原地替换成空格（保留字节偏移与换行），HTML 解析结果因此仍对齐原文，脚本块内部再用 Java grammar 单独解析，两套 span 合并。
 
 ## 限制
@@ -128,6 +139,7 @@
 - 只支持 UTF-8 系与 GB18030 文本；含 NUL 字节的文件按二进制拒绝打开。
 - 手动切换的语法语言只对当前会话有效，重启后文件标签回到按扩展名自动识别。
 - 界面渲染出现异常时不会整窗白屏：会显示「界面出了点问题」提示，可重试或重新加载界面（文件内容不受影响）。
+- draw.io 标签的焦点在 iframe 内时，快捷键由 draw.io 自己处理（`Ctrl+S` 会触发保存；`Ctrl+P` 等应用快捷键需先点回标签栏或侧栏）；`public/drawio/` 约 46MB，会让发布 exe 增大约 15MB。
 - 格式化覆盖 JSON / XML / HTML / YAML / SQL / properties；Java、JSP 等暂无实现，菜单项会置灰。
 - SQL 格式化按关键字断行并重排空格，不做语义改写：`CASE WHEN` 等多行结构会收拢到一行，特殊方言的关键字可能不会被识别为子句。YAML 格式化遇到语法错误会直接报错，不做强制重排。
 - 在文件夹中查找不做索引，每次都实时扫盘：范围过大时结果会慢一些，命中数超限只返回前 500 处。
@@ -191,8 +203,10 @@ src-tauri/            Tauri 外壳：13 个 command，参数按 camelCase 约定
   src/lib.rs          命令定义、启动参数/深链接收、协议注册（HKCU）、状态注入
 src/                  React 前端
   editor/index.ts     CodeMirror 6 装配 + 高亮 StateField/Decoration
-  components/         Sidebar / TabBar / EditorHost / BoardHost / ContextMenu
+  components/         Sidebar / TabBar / EditorHost / BoardHost / DrawioHost / ContextMenu
   components/board/   画板模块入口（含 Excalidraw CSS，单独切 chunk）
+  lib/drawio.ts       新建 draw.io 图表的空白文档模板
+scripts/fetch-drawio-assets.mjs  draw.io 编辑器资源准备（public/drawio，不入库）
   lib/ipc.ts          IPC 封装；非 Tauri 环境下自动切到 lib/mock.ts
   types.ts            跨前后端的数据契约
 ```

@@ -43,8 +43,8 @@ export interface Tab {
   /** Stable across renames and save-as so editor instances are never remounted. */
   id: string;
   kind: "file" | "untitled";
-  /** Text editor or Excalidraw canvas; follows the file extension. */
-  docType: "text" | "board";
+  /** Text editor, Excalidraw canvas or draw.io editor; follows the file extension. */
+  docType: "text" | "board" | "drawio";
   /** Markdown 专用：源码 / 阅读视图，缺省为源码。 */
   view?: "source" | "preview";
   path: string | null;
@@ -83,7 +83,7 @@ export interface SessionTab {
   path: string | null;
   name: string;
   kind: "file" | "untitled";
-  doc_type?: "text" | "board" | null;
+  doc_type?: "text" | "board" | "drawio" | null;
   line?: number;
   col?: number;
   /** 手动选定的高亮语言；缺省表示按扩展名自动识别。 */

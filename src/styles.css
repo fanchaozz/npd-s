@@ -3232,3 +3232,22 @@ kbd {
 .markdown-scroll.no-wrap .markdown-body pre {
   white-space: pre;
 }
+
+/* ==========================================================================
+   draw.io 编辑器（iframe 内嵌 drawio webapp）
+   ========================================================================== */
+.drawio-host {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.drawio-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}

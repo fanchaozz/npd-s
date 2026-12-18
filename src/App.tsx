@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
+import { DrawioHost } from "./components/DrawioHost";
 import { EditorHost } from "./components/EditorHost";
 import { FileIcon, IconOutline, IconSave, IconSettings, IconSidebar } from "./components/Icons";
 import { SettingsModal } from "./components/SettingsModal";
@@ -14,6 +15,7 @@ import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { deleteCurrentLines, openGotoLine, openSearchInView, type CursorInfo } from "./editor";
 import { copyText } from "./lib/clipboard";
+import { BLANK_DRAWIO_XML } from "./lib/drawio";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
 import type { AppData, Highlight, LanguageInfo, OpenTarget, Tab } from "./types";
@@ -36,8 +38,10 @@ function baseName(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
-function docTypeOf(path: string | null): "text" | "board" {
-  return path && /\.excalidraw$/i.test(path) ? "board" : "text";
+function docTypeOf(path: string | null): "text" | "board" | "drawio" {
+  if (path && /\.excalidraw$/i.test(path)) return "board";
+  if (path && /\.drawio$/i.test(path)) return "drawio";
+  return "text";
 }
 
 function compactDir(path: string | null): string {
@@ -66,6 +70,7 @@ function dirOf(path: string | null): string | null {
 
 function getDisplayLanguage(tab: Tab, known: LanguageInfo[]): string {
   if (tab.docType === "board") return "画板";
+  if (tab.docType === "drawio") return "draw.io";
   const id = tab.highlight?.language;
   if (!id || id === "-" || id === "plaintext") return "纯文本";
   return known.find((item) => item.id === id)?.name ?? id;
@@ -74,6 +79,7 @@ function getDisplayLanguage(tab: Tab, known: LanguageInfo[]): string {
 function suggestedName(tab: Tab): string {
   if (tab.path) return tab.path;
   if (tab.docType === "board") return `${tab.name}.excalidraw`;
+  if (tab.docType === "drawio") return `${tab.name}.drawio`;
   return tab.name.includes(".") ? tab.name : `${tab.name}.txt`;
 }
 
@@ -131,6 +137,7 @@ export default function App() {
   const [outlineForced, setOutlineForced] = useState<boolean>(() => localStorage.getItem(OUTLINE_KEY) !== "0");
   const [outlineScroll, setOutlineScroll] = useState<{ id: string; token: number } | null>(null);
   const [previewFindToken, setPreviewFindToken] = useState(0);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const [outlineWidth, setOutlineWidth] = useState(() => {
     const stored = Number(localStorage.getItem(OUTLINE_WIDTH_KEY));
@@ -251,12 +258,13 @@ export default function App() {
       opening.current.add(path);
 
       const id = newTabId();
+      const docType = docTypeOf(path);
       setTabs((prev) => [
         ...prev,
         {
           id,
           kind: "file",
-          docType: docTypeOf(path),
+          docType,
           path,
           name: baseName(path),
           text: "",
@@ -285,7 +293,7 @@ export default function App() {
           status: "ready",
         });
         ipc.recordOpen(path).then(setData).catch(() => undefined);
-        requestHighlight(id, doc.text, path, null);
+        if (docType !== "drawio") requestHighlight(id, doc.text, path, null);
       } catch (error) {
         updateTab(id, { status: "error", error: String(error) });
       } finally {
@@ -410,6 +418,34 @@ export default function App() {
     ]);
     setActiveId(id);
     void ipc.draftSave(id, name, "", null, "board").catch(() => undefined);
+  }, []);
+
+  const newDrawio = useCallback(() => {
+    const id = newTabId();
+    const count = tabsRef.current.filter((tab) => tab.docType === "drawio").length + 1;
+    const name = `未命名图表 ${count}`;
+    setTabs((prev) => [
+      ...prev,
+      {
+        id,
+        kind: "untitled",
+        docType: "drawio",
+        path: null,
+        name,
+        text: BLANK_DRAWIO_XML,
+        savedText: BLANK_DRAWIO_XML,
+        mtime_ms: 0,
+        encoding: "utf-8",
+        eol: "lf",
+        dirty: false,
+        language: null,
+        highlight: null,
+        highlightNote: null,
+        status: "ready",
+      },
+    ]);
+    setActiveId(id);
+    void ipc.draftSave(id, name, BLANK_DRAWIO_XML, null, "drawio").catch(() => undefined);
   }, []);
 
   const pickAndOpen = useCallback(async () => {
@@ -636,7 +672,7 @@ export default function App() {
           status: "ready",
           error: undefined,
         });
-        if (tab.docType === "board") {
+        if (tab.docType === "board" || tab.docType === "drawio") {
           setReloadTokens((tokens) => ({ ...tokens, [id]: (tokens[id] ?? 0) + 1 }));
         } else {
           requestHighlight(id, doc.text, tab.path, tab.language);
@@ -880,7 +916,7 @@ export default function App() {
       const timer = window.setTimeout(() => {
         const fresh = tabsRef.current.find((item) => item.id === id);
         if (!fresh) return;
-        if (fresh.docType === "board") {
+        if (fresh.docType === "board" || fresh.docType === "drawio") {
           updateTab(id, { text });
         } else {
           requestHighlight(id, text, fresh.path, fresh.language);
@@ -925,10 +961,15 @@ export default function App() {
             icon: <FileIcon path="board.excalidraw" size={14} />,
             onClick: newBoard,
           },
+          {
+            label: "新建 draw.io 图表",
+            icon: <FileIcon path="chart.drawio" size={14} />,
+            onClick: newDrawio,
+          },
         ],
       });
     },
-    [newBoard, newFile],
+    [newBoard, newDrawio, newFile],
   );
 
   const tabMenu = useCallback(
@@ -998,6 +1039,13 @@ export default function App() {
     },
     [updateTab],
   );
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
   const toggleOutline = useCallback(() => {
     setOutlineForced((current) => {
@@ -1098,7 +1146,7 @@ export default function App() {
             }
             setCursors((prev) => ({ ...prev, ...restoredCursors }));
             for (const tab of restoredTabs) {
-              if (tab.docType !== "board") {
+              if (tab.docType !== "board" && tab.docType !== "drawio") {
                 requestHighlight(tab.id, tab.text, tab.path, tab.language);
               }
             }
@@ -1118,7 +1166,7 @@ export default function App() {
         const restored: Tab[] = drafts.map((draft) => ({
           id: draft.id,
           kind: "untitled",
-          docType: draft.doc_type === "board" ? "board" : "text",
+          docType: draft.doc_type === "board" ? "board" : draft.doc_type === "drawio" ? "drawio" : "text",
           path: null,
           name: draft.name,
           text: draft.text,
@@ -1135,7 +1183,9 @@ export default function App() {
         setTabs((prev) => [...prev, ...restored.filter((r) => !prev.some((p) => p.id === r.id))]);
         setActiveId((current) => current ?? restored[0].id);
         for (const tab of restored) {
-          if (tab.docType !== "board") requestHighlight(tab.id, tab.text, null, tab.language);
+          if (tab.docType !== "board" && tab.docType !== "drawio") {
+            requestHighlight(tab.id, tab.text, null, tab.language);
+          }
         }
       })
       .catch(() => undefined);
@@ -1548,6 +1598,9 @@ export default function App() {
                   <button type="button" className="ghost bordered" onClick={newBoard}>
                     新建画板
                   </button>
+                  <button type="button" className="ghost bordered" onClick={newDrawio}>
+                    新建 draw.io 图表
+                  </button>
                 </div>
                 <div className="shortcuts-container">
                   <div className="shortcuts-title">常用快捷键</div>
@@ -1647,6 +1700,21 @@ export default function App() {
                   </div>
                 );
               }
+              if (tab.docType === "drawio") {
+                return (
+                  <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
+                    <DrawioHost
+                      tab={tab}
+                      reloadToken={reloadTokens[tab.id] ?? 0}
+                      dark={settings.theme === "dark" || (settings.theme === "auto" && systemDark)}
+                      onReady={(id, getText) => boardGetters.current.set(id, getText)}
+                      onDirty={onDirty}
+                      onSettledText={onSettledText}
+                      onRequestSave={() => void saveTab(tab.id)}
+                    />
+                  </div>
+                );
+              }
               const previewing = isMarkdownTab(tab) && tab.view === "preview";
               return (
                 <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
@@ -1723,7 +1791,7 @@ export default function App() {
               )}
             </div>
             <div className="status-right">
-              {activeTab && activeTab.docType !== "board" && (
+              {activeTab && activeTab.docType === "text" && (
                 <button
                   type="button"
                   className="status-badge status-cursor-btn"
@@ -1811,7 +1879,7 @@ export default function App() {
               {activeTab?.highlightNote && (
                 <span className="status-badge status-note">{activeTab.highlightNote}</span>
               )}
-              {activeTab && activeTab.docType !== "board" && (
+              {activeTab && activeTab.docType === "text" && (
                 <label className="status-lang-picker">
                   <span>语法:</span>
                   <select

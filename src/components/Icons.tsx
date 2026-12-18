@@ -493,6 +493,27 @@ export function FileIcon({ path, size = 14, className = "" }: { path: string; si
     );
   }
 
+  // draw.io 图表
+  if (ext === "drawio") {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="#f59e0b"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`file-icon icon-drawio ${className}`}
+      >
+        <rect x="2.5" y="3.5" width="7" height="5" rx="1.5" />
+        <rect x="14.5" y="15.5" width="7" height="5" rx="1.5" />
+        <path d="M9.5 6h3.5a1.5 1.5 0 0 1 1.5 1.5v8" />
+      </svg>
+    );
+  }
+
   // 默认文本文件
   return (
     <svg

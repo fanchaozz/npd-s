@@ -3,4 +3,5 @@
 node_modules/
 dist/
 public/excalidraw/
+public/drawio/
 src-tauri/gen/schemas/

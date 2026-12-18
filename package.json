@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node scripts/copy-excalidraw-assets.mjs",
+    "predev": "node scripts/copy-excalidraw-assets.mjs && node scripts/fetch-drawio-assets.mjs",
     "build": "tsc --noEmit && vite build",
-    "prebuild": "node scripts/copy-excalidraw-assets.mjs",
+    "prebuild": "node scripts/copy-excalidraw-assets.mjs && node scripts/fetch-drawio-assets.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

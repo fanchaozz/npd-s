@@ -1,0 +1,12 @@
+/** 新建 draw.io 图表时的空白文档。 */
+export const BLANK_DRAWIO_XML = `<mxfile host="npd-s">
+  <diagram id="page-1" name="第 1 页">
+    <mxGraphModel dx="1000" dy="700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
+`;
