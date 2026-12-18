@@ -126,6 +126,7 @@
 
 - 构建前由 `scripts/fetch-drawio-assets.mjs` 把 draw.io 编辑器子集（约 46MB：`index.html`、`js/app.min.js`、图形库、模板、样式、资源）准备到 `public/drawio/`（不入库）。来源优先级：`DRAWIO_WEBAPP_DIR` → 本机已装的 `@next-ai-drawio/mcp-server` 副本 → 缓存的 `draw.war` → 从 GitHub releases 下载并校验 SHA-256（许可证见 `scripts/drawio-license.txt`）
 - 标签页里是一个同源 iframe（`/drawio/index.html?embed=1&proto=json&spin=1&libraries=1&noSaveBtn=1&noExitBtn=1&saveAndExit=0&themes=1&lang=zh&dark=0|1`），走 draw.io 的 embed 协议：编辑器发 `init` 后宿主回 `load`（`autosave:1`）；编辑器改动回 `autosave` / `save` 事件，宿主据此标脏、防抖回写文本；保存时从最新 `autosave` 的 XML 取内容（复用画板的 `boardGetters` 通道）
+- **性能**：整个应用只用一个 drawio iframe（不是每个标签一个）。第一次打开 drawio 文件才加载 drawio webapp（约 19MB JS，实测约 1–1.7s），之后新建/打开/切换 drawio 标签只给同一编辑器发 `load`（实测 8–112ms），切换回已打开过的 drawio 标签不重新 load；切到文本等其它标签时 iframe 只是隐藏不卸载，内容保留。近期文件或分组里存在 `.drawio` 时，启动 1.2 秒后会在后台预热 drawio，第一次打开也几乎秒开；每个标签的最新 XML 记在内存里（`xmlById`），只有磁盘重载（banner「重新加载」）才用磁盘内容覆盖，主题切换导致 iframe 重挂载后也会把当前内容灌回。
 - iframe 里按 `Ctrl+S` 会发 `save` 事件，宿主直接保存到磁盘；应用侧的保存按钮、`Ctrl+S`、另存为、会话恢复、草稿恢复与文本/画板一致
 - 主题：`settings.theme`（含跟随系统）换算成 `dark=1/0` 传给编辑器，切换主题时 iframe 重载并把当前内容灌回
 - 外部文件变化提示「重新加载」时，把磁盘内容重新 `load` 进编辑器

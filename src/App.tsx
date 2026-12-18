@@ -1073,6 +1073,12 @@ export default function App() {
 
   const activeCursor = activeId ? cursors[activeId] : undefined;
 
+  const activeDrawioTab = activeTab && activeTab.docType === "drawio" && activeTab.status === "ready" ? activeTab : null;
+  const hasDrawioRecent = useMemo(() => {
+    const paths = [...data.recents.map((entry) => entry.path), ...data.groups.flatMap((group) => group.items)];
+    return paths.some((path) => /\.drawio$/i.test(path));
+  }, [data]);
+
   useEffect(() => {
     ipc.appState().then(setData).catch((error) => setNotice(String(error)));
     ipc.languages().then(setLanguages).catch(() => undefined);
@@ -1701,19 +1707,8 @@ export default function App() {
                 );
               }
               if (tab.docType === "drawio") {
-                return (
-                  <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId}>
-                    <DrawioHost
-                      tab={tab}
-                      reloadToken={reloadTokens[tab.id] ?? 0}
-                      dark={settings.theme === "dark" || (settings.theme === "auto" && systemDark)}
-                      onReady={(id, getText) => boardGetters.current.set(id, getText)}
-                      onDirty={onDirty}
-                      onSettledText={onSettledText}
-                      onRequestSave={() => void saveTab(tab.id)}
-                    />
-                  </div>
-                );
+                // 真正的 draw.io 编辑器是 workspace 里共享的那一个 iframe（见下方 DrawioHost）
+                return <div key={tab.id} className="tab-panel" hidden={tab.id !== activeId} />;
               }
               const previewing = isMarkdownTab(tab) && tab.view === "preview";
               return (
@@ -1747,6 +1742,17 @@ export default function App() {
                 </div>
               );
             })}
+
+            <DrawioHost
+              tab={activeDrawioTab}
+              reloadToken={activeDrawioTab ? (reloadTokens[activeDrawioTab.id] ?? 0) : 0}
+              warm={hasDrawioRecent}
+              dark={settings.theme === "dark" || (settings.theme === "auto" && systemDark)}
+              onReady={(id, getText) => boardGetters.current.set(id, getText)}
+              onDirty={onDirty}
+              onSettledText={onSettledText}
+              onRequestSave={(id) => void saveTab(id)}
+            />
 
             {activeTab?.externalChange && (
               <div className="banner">

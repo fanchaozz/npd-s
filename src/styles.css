@@ -3239,9 +3239,16 @@ kbd {
 .drawio-host {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: flex;
   overflow: hidden;
   background: var(--bg);
+}
+
+/* 共享编辑器在非 drawio 标签激活时保持挂载（保留已编译的 webapp 状态），只是隐藏 */
+.drawio-host-idle {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .drawio-frame {
