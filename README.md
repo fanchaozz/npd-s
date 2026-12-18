@@ -181,12 +181,12 @@ cmd //c "scripts\tauri.bat" dev                     # tauri 子命令
 
 ### Windows 安装包（NSIS）
 
-`pnpm tauri build`（或 `cmd //c "scripts\tauri.bat" build`）在 `target/release/bundle/nsis/` 下产出 `npd-s_0.1.0_x64-setup.exe`（约 33MB）：
+`pnpm tauri build`（或 `cmd //c "scripts\tauri.bat" build`）在 `target/release/bundle/nsis/` 下产出 `npd-s_1.0.0_x64-setup.exe`（约 33MB）：
 
 - 按用户安装（`currentUser`，装到 `%LOCALAPPDATA%\npd-s`，不弹 UAC），自带卸载程序、开始菜单与桌面快捷方式、HKCU 卸载项
 - 安装包语言简体中文 / English（跟随系统自动选，无语言选择框）；配置见 `tauri.conf.json` 的 `bundle.windows.nsis`
 - 首次打包会从 GitHub 下载 NSIS 与 `nsis_tauri_utils`（缓存在 `%LOCALAPPDATA%\tauri`），网络受限时在命令前加 `HTTPS_PROXY=http://127.0.0.1:18888`
-- 静默安装 `npd-s_0.1.0_x64-setup.exe /S`，静默卸载 `%LOCALAPPDATA%\npd-s\uninstall.exe /S`
+- 静默安装 `npd-s_1.0.0_x64-setup.exe /S`，静默卸载 `%LOCALAPPDATA%\npd-s\uninstall.exe /S`
 - 未做代码签名，首次运行安装包 SmartScreen 会提示「更多信息 → 仍要运行」
 - 只要单文件便携版（不生成安装包）：`pnpm tauri build --no-bundle` → `target/release/npd-s.exe`
 
