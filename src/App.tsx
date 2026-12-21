@@ -56,10 +56,14 @@ function compactDir(path: string | null): string {
   return `…${sep}${parts.slice(-2).join(sep)}`;
 }
 
+function isMarkdownPath(path: string | null): boolean {
+  return !!path && /\.(md|markdown)$/i.test(path);
+}
+
 function isMarkdownTab(tab: Tab): boolean {
   if (tab.docType !== "text") return false;
-  if (tab.highlight?.language === "markdown") return true;
-  return !!tab.path && /\.(md|markdown)$/i.test(tab.path);
+  if (tab.language === "markdown" || tab.highlight?.language === "markdown") return true;
+  return isMarkdownPath(tab.path);
 }
 
 function dirOf(path: string | null): string | null {
@@ -265,6 +269,7 @@ export default function App() {
           id,
           kind: "file",
           docType,
+          view: isMarkdownPath(path) ? "preview" : undefined,
           path,
           name: baseName(path),
           text: "",
@@ -343,9 +348,15 @@ export default function App() {
       setFolderSearch(false);
       const id = await openPath(target.path);
       if (!id) return;
+      // 搜索结果要看源码行，Markdown 默认阅读视图时先切回源码
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (tab && isMarkdownTab(tab) && tab.view === "preview") {
+        updateTab(id, { view: "source" });
+        requestAnimationFrame(() => views.current.get(id)?.requestMeasure());
+      }
       jumpTo(id, target.line, target.column, target.length);
     },
-    [jumpTo, openPath],
+    [jumpTo, openPath, updateTab],
   );
 
   const searchRoot = useMemo(() => {
@@ -916,9 +927,8 @@ export default function App() {
       const timer = window.setTimeout(() => {
         const fresh = tabsRef.current.find((item) => item.id === id);
         if (!fresh) return;
-        if (fresh.docType === "board" || fresh.docType === "drawio") {
-          updateTab(id, { text });
-        } else {
+        updateTab(id, { text });
+        if (fresh.docType !== "board" && fresh.docType !== "drawio") {
           requestHighlight(id, text, fresh.path, fresh.language);
         }
         // Undo back to the saved content must clear the unsaved marker, which is
@@ -1031,7 +1041,13 @@ export default function App() {
       const tab = tabsRef.current.find((item) => item.id === id);
       if (!tab || !isMarkdownTab(tab)) return;
       const next = tab.view === "preview" ? "source" : "preview";
-      updateTab(id, { view: next });
+      const view = views.current.get(id);
+      const patch: Partial<Tab> = { view: next };
+      if (next === "preview" && view) {
+        // 输入后的落盘/高亮有防抖，切阅读视图前先同步编辑器里的最新内容
+        patch.text = view.state.doc.toString();
+      }
+      updateTab(id, patch);
       if (next === "source") {
         // 阅读视图期间编辑器被隐藏，切回来时重新测量一次
         requestAnimationFrame(() => views.current.get(id)?.requestMeasure());
@@ -1110,6 +1126,7 @@ export default function App() {
                   id: tabId,
                   kind: "file",
                   docType: sTab.doc_type === "board" ? "board" : docTypeOf(sTab.path),
+                  view: docTypeOf(sTab.path) === "text" && isMarkdownPath(sTab.path) ? "preview" : undefined,
                   path: sTab.path,
                   name: doc.name,
                   text: doc.text,
