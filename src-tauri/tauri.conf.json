@@ -38,8 +38,8 @@
     ],
     "publisher": "npd-s",
     "category": "Productivity",
-    "shortDescription": "轻量文档工作台",
-    "longDescription": "打开任意文件即可查看与编辑的轻量文档工作台：文本 / 代码、Markdown、Excalidraw 画板、draw.io 图表。",
+    "shortDescription": "零配置文档工作台",
+    "longDescription": "零配置文档工作台：打开任意文件即可查看与编辑，一个安装包覆盖文本 / 代码、Markdown、Excalidraw 画板、draw.io 图表。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

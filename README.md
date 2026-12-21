@@ -1,6 +1,8 @@
 # npd-s
 
-轻量文档工作台：打开任意文件即可查看与编辑，不需要"项目/文件夹"概念。Rust 内核 + Tauri 2 + React + CodeMirror 6，语法高亮由 tree-sitter 完成。
+零配置文档工作台：打开任意文件即可查看与编辑，不需要"项目/文件夹"概念，也不用装插件、配环境；一个安装包覆盖文本 / 代码、Markdown、Excalidraw 画板与 draw.io 图表。Rust 内核 + Tauri 2 + React + CodeMirror 6，语法高亮由 tree-sitter 完成。
+
+> 关于"轻"：安装包约 33MB（内嵌 draw.io 编辑器与 Excalidraw 字体），这里的轻指的是使用方式——免配置、即开即用、单实例、会话恢复——而不是安装体量或内存占用。
 
 ## 功能
 

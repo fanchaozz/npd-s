@@ -1590,7 +1590,7 @@ export default function App() {
             {tabs.length === 0 && (
               <div className="welcome">
                 <h1>npd-s</h1>
-                <p>轻量文档工作台 · 打开任意位置文件即可编辑</p>
+                <p>零配置文档工作台 · 打开任意位置文件即可编辑</p>
                 <div className="welcome-actions">
                   <button type="button" className="primary" onClick={newFile}>
                     新建文本
