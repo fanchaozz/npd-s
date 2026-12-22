@@ -375,6 +375,14 @@ input {
   font-weight: 500;
   box-shadow: var(--shadow-sm);
 }
+.tab.dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+body.dragging-tab {
+  user-select: none;
+  cursor: grabbing;
+}
 
 .tab-icon {
   display: flex;

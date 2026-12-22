@@ -225,6 +225,20 @@ export default function App() {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
   }, []);
 
+  const reorderTabs = useCallback((ids: string[]) => {
+    setTabs((prev) => {
+      const byId = new Map(prev.map((tab) => [tab.id, tab]));
+      const ordered = ids.map((id) => byId.get(id)).filter((tab): tab is Tab => !!tab);
+      if (ordered.length !== prev.length) {
+        const seen = new Set(ids);
+        for (const tab of prev) {
+          if (!seen.has(tab.id)) ordered.push(tab);
+        }
+      }
+      return ordered;
+    });
+  }, []);
+
   const handleSettingsChange = useCallback((next: UserSettings) => {
     setSettings(next);
     saveSettings(next);
@@ -1504,6 +1518,7 @@ export default function App() {
             onClose={(id) => void closeTab(id)}
             onNew={openNewMenu}
             onContextMenu={(event, tab) => openMenu(event, tabMenu(tab))}
+            onReorder={reorderTabs}
           />
         </div>
 
