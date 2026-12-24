@@ -25,12 +25,16 @@ fn app_state(state: State<'_, AppState>) -> Result<Data, String> {
 }
 
 #[tauri::command]
-fn read_file(path: String, encoding: Option<String>) -> Result<files::FileDoc, String> {
-    files::read_with_encoding(Path::new(&path), encoding.as_deref())
+async fn read_file(path: String, encoding: Option<String>) -> Result<files::FileDoc, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::read_with_encoding(Path::new(&path), encoding.as_deref())
+    })
+    .await
+    .map_err(|e| format!("读取失败：{e}"))?
 }
 
 #[tauri::command]
-fn save_file(
+async fn save_file(
     path: String,
     text: String,
     mtime_ms: u64,
@@ -38,17 +42,37 @@ fn save_file(
     eol: String,
     force: bool,
 ) -> Result<files::SaveResult, String> {
-    files::save(Path::new(&path), &text, mtime_ms, &encoding, &eol, force)
+    tauri::async_runtime::spawn_blocking(move || {
+        files::save(Path::new(&path), &text, mtime_ms, &encoding, &eol, force)
+    })
+    .await
+    .map_err(|e| format!("保存失败：{e}"))?
 }
 
 #[tauri::command]
-fn highlight_text(path: String, text: String, language: Option<String>) -> highlight::Highlight {
-    highlight::highlight(&path, &text, language.as_deref())
+async fn highlight_text(
+    path: String,
+    text: String,
+    language: Option<String>,
+) -> Result<highlight::Highlight, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        highlight::highlight(&path, &text, language.as_deref())
+    })
+    .await
+    .map_err(|e| format!("语法高亮失败：{e}"))
 }
 
 #[tauri::command]
-fn format_text(path: String, text: String, language: Option<String>) -> Result<String, String> {
-    format::format(&path, &text, language.as_deref())
+async fn format_text(
+    path: String,
+    text: String,
+    language: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        format::format(&path, &text, language.as_deref())
+    })
+    .await
+    .map_err(|e| format!("格式化失败：{e}"))?
 }
 
 #[tauri::command]
@@ -57,8 +81,12 @@ fn languages() -> Vec<LanguageInfo> {
 }
 
 #[tauri::command]
-fn save_file_as(path: String, text: String, encoding: String, eol: String) -> Result<files::SaveResult, String> {
-    files::save(Path::new(&path), &text, 0, &encoding, &eol, true)
+async fn save_file_as(path: String, text: String, encoding: String, eol: String) -> Result<files::SaveResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files::save(Path::new(&path), &text, 0, &encoding, &eol, true)
+    })
+    .await
+    .map_err(|e| format!("保存失败：{e}"))?
 }
 
 #[tauri::command]

@@ -86,6 +86,7 @@ pub fn search_files(query: &Query) -> Result<SearchOutcome, String> {
     let mut scanned = 0usize;
     let mut hits_total = 0usize;
     let mut truncated = false;
+    let needle_lower = (!query.case_sensitive && needle.is_ascii()).then(|| needle.to_ascii_lowercase());
     let mut queue: VecDeque<(std::path::PathBuf, usize)> = VecDeque::new();
     queue.push_back((root.to_path_buf(), 0));
 
@@ -113,32 +114,38 @@ pub fn search_files(query: &Query) -> Result<SearchOutcome, String> {
                 continue;
             }
 
-            if hits_total >= MAX_HITS {
-                truncated = true;
-                return Ok(SearchOutcome {
-                    files,
-                    scanned,
-                    truncated,
-                });
-            }
-
-            let Some(hits) = scan_file(&path, needle, query.case_sensitive) else {
+            let remaining = MAX_HITS - hits_total;
+            let Some(mut hits) = scan_file(
+                &path,
+                needle,
+                needle_lower.as_deref(),
+                remaining + 1,
+            ) else {
                 continue;
             };
             scanned += 1;
             if hits.is_empty() {
                 continue;
             }
-            hits_total += hits.len();
-            files.push(FileHits {
-                name: entry.file_name().to_string_lossy().to_string(),
-                path: path.to_string_lossy().to_string(),
-                hits,
-            });
-            if hits_total >= MAX_HITS {
+            let over_limit = hits.len() > remaining;
+            if over_limit {
+                hits.truncate(remaining);
                 truncated = true;
+            }
+            hits_total += hits.len();
+            if !hits.is_empty() {
+                files.push(FileHits {
+                    name: entry.file_name().to_string_lossy().to_string(),
+                    path: path.to_string_lossy().to_string(),
+                    hits,
+                });
+            }
+            if over_limit {
                 break;
             }
+        }
+        if truncated {
+            break;
         }
     }
 
@@ -151,7 +158,7 @@ pub fn search_files(query: &Query) -> Result<SearchOutcome, String> {
 }
 
 /// 读取并逐行匹配；不可读、二进制或超限的文件返回 `None`。
-fn scan_file(path: &Path, needle: &str, case_sensitive: bool) -> Option<Vec<SearchHit>> {
+fn scan_file(path: &Path, needle: &str, needle_lower: Option<&str>, limit: usize) -> Option<Vec<SearchHit>> {
     let lower = path
         .extension()
         .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
@@ -174,40 +181,38 @@ fn scan_file(path: &Path, needle: &str, case_sensitive: bool) -> Option<Vec<Sear
     let needle_chars = needle.chars().count();
     let mut hits = Vec::new();
     for (index, line) in text.lines().enumerate() {
+        let line_no = index as u32 + 1;
         let mut from = 0usize;
-        while let Some(at) = find(line, needle, case_sensitive, from) {
-            hits.push(make_hit(line, at, needle_chars, index as u32 + 1));
-            from = at + needle.len();
-            if hits.len() >= MAX_HITS {
-                return Some(hits);
+        if let Some(pattern) = needle_lower {
+            let lower_line = line.to_ascii_lowercase();
+            while let Some(at) = lower_line[from..].find(pattern).map(|rel| from + rel) {
+                hits.push(make_hit(line, at, needle_chars, line_no));
+                from = at + pattern.len();
+                if hits.len() >= limit {
+                    return Some(hits);
+                }
+            }
+        } else {
+            while let Some(at) = line[from..].find(needle).map(|rel| from + rel) {
+                hits.push(make_hit(line, at, needle_chars, line_no));
+                from = at + needle.len();
+                if hits.len() >= limit {
+                    return Some(hits);
+                }
             }
         }
     }
     Some(hits)
 }
 
-/// ASCII 比较忽略大小写；非 ASCII 关键字按原样匹配，避免小写化改变字节偏移。
-fn find(haystack: &str, needle: &str, case_sensitive: bool, from: usize) -> Option<usize> {
-    if case_sensitive || !needle.is_ascii() {
-        return haystack[from..].find(needle).map(|at| at + from);
-    }
-    let hay = haystack.as_bytes();
-    let pattern = needle.as_bytes();
-    if pattern.len() > hay.len() {
-        return None;
-    }
-    (from..=hay.len() - pattern.len()).find(|&start| {
-        hay[start..start + pattern.len()].eq_ignore_ascii_case(pattern)
-    })
-}
-
 /// `start` / `len` / `column` 都以 UTF-16 码元计数，与前端字符串切片一致。
 fn make_hit(line: &str, at: usize, len: usize, line_no: u32) -> SearchHit {
-    let lead = line.len() - line.trim_start().len();
+    let trimmed = line.len() - line.trim_start().len();
+    let lead = trimmed.min(at);
     let column = line[..at].encode_utf16().count() as u32 + 1;
 
-    let body: Vec<char> = line[lead.min(line.len())..].chars().collect();
-    let hit_start = line[lead.min(line.len())..at.min(line.len())].chars().count();
+    let body: Vec<char> = line[lead..].chars().collect();
+    let hit_start = line[lead..at].chars().count();
     let hit_len = line[at..].chars().take(len).count().max(1);
 
     let (window_start, window_end) = if body.len() <= PREVIEW_CHARS {
@@ -351,6 +356,111 @@ mod tests {
         let hit = &outcome.files[0].hits[0];
         assert!(hit.preview.chars().count() <= PREVIEW_CHARS + 2);
         assert_eq!(slice_utf16(&hit.preview, hit.start as usize, hit.len as usize), "needle");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn next_random(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    #[test]
+    fn hit_offsets_slice_back_to_the_match_for_generated_unicode_lines() {
+        const POOL: &[char] = &['a', 'B', 'z', ' ', '\t', '中', '文', '测', 'é', 'ß', '😀', '𝄞'];
+        let mut seed = 0x5e_a2c4u64;
+        for _ in 0..2000 {
+            let line_len = (next_random(&mut seed) % 90) as usize;
+            let line: String = (0..line_len)
+                .map(|_| POOL[(next_random(&mut seed) as usize) % POOL.len()])
+                .collect();
+            let needle_len = 1 + (next_random(&mut seed) % 4) as usize;
+            let needle: String = (0..needle_len)
+                .map(|_| POOL[(next_random(&mut seed) as usize) % POOL.len()])
+                .collect();
+            let needle_chars = needle.chars().count();
+            let mut from = 0usize;
+            while let Some(rel) = line[from..].find(&needle) {
+                let at = from + rel;
+                let hit = make_hit(&line, at, needle_chars, 9);
+                assert_eq!(
+                    slice_utf16(&hit.preview, hit.start as usize, hit.len as usize),
+                    needle,
+                    "line={line:?} at={at}"
+                );
+                assert_eq!(hit.column, line[..at].encode_utf16().count() as u32 + 1);
+                assert_eq!(hit.line, 9);
+                from = at + needle.len();
+            }
+        }
+    }
+
+    #[test]
+    fn hit_offsets_are_safe_when_the_match_starts_in_indentation() {
+        let line = "    needle at indent";
+        let hit = make_hit(line, 4, 6, 1);
+        assert_eq!(
+            slice_utf16(&hit.preview, hit.start as usize, hit.len as usize),
+            "needle"
+        );
+        assert_eq!(hit.column, 5);
+        // Direct call with a whitespace-leading match must not panic either.
+        let hit = make_hit(line, 0, 1, 1);
+        assert_eq!(slice_utf16(&hit.preview, hit.start as usize, hit.len as usize), " ");
+    }
+
+    #[test]
+    fn case_insensitive_scan_aligns_with_lowercased_lines() {
+        let root = temp_tree(
+            "fold",
+            &[(
+                "mixed.txt",
+                "Alpha BETA alpha\n中文AbC中文 abc\nno match here\n",
+            )],
+        );
+        let path = root.join("mixed.txt");
+        let needle = "abc";
+        let lower = needle.to_ascii_lowercase();
+        let hits = scan_file(&path, needle, Some(&lower), 100).unwrap();
+        assert_eq!(hits.len(), 2);
+        let columns: Vec<u32> = hits.iter().map(|hit| hit.column).collect();
+        assert_eq!(columns, vec![3, 9], "{hits:?}");
+        for hit in &hits {
+            assert_eq!(
+                slice_utf16(&hit.preview, hit.start as usize, hit.len as usize).to_ascii_lowercase(),
+                needle
+            );
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn exactly_max_hits_is_not_marked_truncated() {
+        let body: String = std::iter::repeat("needle\n").take(MAX_HITS).collect();
+        let root = temp_tree("limit-exact", &[("a.txt", &body)]);
+        let outcome = search_files(&Query {
+            root: root.to_str().unwrap(),
+            needle: "needle",
+            case_sensitive: true,
+        })
+        .unwrap();
+        assert!(!outcome.truncated, "exactly {MAX_HITS} hits should not be truncated");
+        assert_eq!(outcome.files[0].hits.len(), MAX_HITS);
+
+        let body: String = std::iter::repeat("needle\n").take(MAX_HITS + 1).collect();
+        std::fs::write(root.join("b.txt"), body).unwrap();
+        let outcome = search_files(&Query {
+            root: root.to_str().unwrap(),
+            needle: "needle",
+            case_sensitive: true,
+        })
+        .unwrap();
+        assert!(outcome.truncated, "{MAX_HITS}+1 hits must be marked truncated");
+        let total: usize = outcome.files.iter().map(|file| file.hits.len()).sum();
+        assert_eq!(total, MAX_HITS);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

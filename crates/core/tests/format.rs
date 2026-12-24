@@ -165,6 +165,13 @@ fn properties_are_normalised() {
 }
 
 #[test]
+fn properties_keep_comment_indentation() {
+    let src = "  # keep indent  \n\t! bang  \nkey : value\n";
+    let out = format::format("a.properties", src, None).unwrap();
+    assert_eq!(out, "  # keep indent\n\t! bang\nkey=value\n");
+}
+
+#[test]
 fn yaml_is_reindented_without_touching_block_scalars() {
     let src = "# 项目\nkingdon:\n    name: KDEmpty\n    ports:\n        - 8080\n    script: |\n        echo hi\n          echo there\n";
     let out = format::format("app.yml", src, None).unwrap();

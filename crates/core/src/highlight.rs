@@ -326,6 +326,14 @@ fn jsp_segments(src: &[u8]) -> Vec<(usize, usize, u8)> {
 }
 
 static JS_QUERY: OnceLock<Option<Query>> = OnceLock::new();
+static HTML_QUERY: OnceLock<Option<Query>> = OnceLock::new();
+static JAVA_QUERY: OnceLock<Option<Query>> = OnceLock::new();
+struct MarkdownQueries {
+    block: Option<Query>,
+    inline: Option<Query>,
+    injection: Option<Query>,
+}
+static MARKDOWN_QUERIES: OnceLock<MarkdownQueries> = OnceLock::new();
 
 fn js_query() -> Option<&'static Query> {
     JS_QUERY
@@ -334,6 +342,36 @@ fn js_query() -> Option<&'static Query> {
             Query::new(&language, tree_sitter_javascript::HIGHLIGHT_QUERY).ok()
         })
         .as_ref()
+}
+
+fn html_query() -> Option<&'static Query> {
+    HTML_QUERY
+        .get_or_init(|| {
+            let language: Language = tree_sitter_html::LANGUAGE.into();
+            Query::new(&language, tree_sitter_html::HIGHLIGHTS_QUERY).ok()
+        })
+        .as_ref()
+}
+
+fn java_query() -> Option<&'static Query> {
+    JAVA_QUERY
+        .get_or_init(|| {
+            let language: Language = tree_sitter_java::LANGUAGE.into();
+            Query::new(&language, tree_sitter_java::HIGHLIGHTS_QUERY).ok()
+        })
+        .as_ref()
+}
+
+fn markdown_queries() -> &'static MarkdownQueries {
+    MARKDOWN_QUERIES.get_or_init(|| {
+        let block: Language = tree_sitter_md::LANGUAGE.into();
+        let inline: Language = tree_sitter_md::INLINE_LANGUAGE.into();
+        MarkdownQueries {
+            block: Query::new(&block, tree_sitter_md::HIGHLIGHT_QUERY_BLOCK).ok(),
+            inline: Query::new(&inline, tree_sitter_md::HIGHLIGHT_QUERY_INLINE).ok(),
+            injection: Query::new(&block, tree_sitter_md::INJECTION_QUERY_BLOCK).ok(),
+        }
+    })
 }
 
 fn find_ci(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -414,8 +452,8 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     let mut parser = Parser::new();
     if parser.set_language(&html).is_ok() {
         if let Some(tree) = parser.parse(&masked, None) {
-            if let Ok(query) = Query::new(&html, tree_sitter_html::HIGHLIGHTS_QUERY) {
-                collect(&query, tree.root_node(), masked.as_bytes(), 0, names, out);
+            if let Some(query) = html_query() {
+                collect(query, tree.root_node(), masked.as_bytes(), 0, names, out);
             }
         }
     }
@@ -423,7 +461,7 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     highlight_script_blocks(&masked, names, out);
 
     let java: Language = tree_sitter_java::LANGUAGE.into();
-    let Ok(java_query) = Query::new(&java, tree_sitter_java::HIGHLIGHTS_QUERY) else {
+    let Some(java_query) = java_query() else {
         return;
     };
     let mut java_parser = Parser::new();
@@ -444,9 +482,11 @@ fn highlight_jsp(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
                 if inner_end <= inner_start {
                     continue;
                 }
-                let code = String::from_utf8_lossy(&bytes[inner_start..inner_end]);
-                if let Some(tree) = java_parser.parse(code.as_bytes(), None) {
-                    collect(&java_query, tree.root_node(), code.as_bytes(), inner_start, names, out);
+                let Some(code) = src.get(inner_start..inner_end) else {
+                    continue;
+                };
+                if let Some(tree) = java_parser.parse(code, None) {
+                    collect(java_query, tree.root_node(), code.as_bytes(), inner_start, names, out);
                 }
             }
             _ => {}
@@ -541,6 +581,7 @@ fn timestamp_len(bytes: &[u8]) -> usize {
 fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     let block: Language = tree_sitter_md::LANGUAGE.into();
     let inline: Language = tree_sitter_md::INLINE_LANGUAGE.into();
+    let queries = markdown_queries();
 
     let mut parser = Parser::new();
     if parser.set_language(&block).is_err() {
@@ -549,14 +590,11 @@ fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
     let Some(tree) = parser.parse(src, None) else {
         return;
     };
-    if let Ok(query) = Query::new(&block, tree_sitter_md::HIGHLIGHT_QUERY_BLOCK) {
-        collect(&query, tree.root_node(), src.as_bytes(), 0, names, out);
+    if let Some(query) = queries.block.as_ref() {
+        collect(query, tree.root_node(), src.as_bytes(), 0, names, out);
     }
 
-    let Ok(injection) = Query::new(&block, tree_sitter_md::INJECTION_QUERY_BLOCK) else {
-        return;
-    };
-    let Ok(inline_query) = Query::new(&inline, tree_sitter_md::HIGHLIGHT_QUERY_INLINE) else {
+    let (Some(injection), Some(inline_query)) = (queries.injection.as_ref(), queries.inline.as_ref()) else {
         return;
     };
     let mut inline_parser = Parser::new();
@@ -566,17 +604,24 @@ fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
 
     let capture_names = injection.capture_names();
     let mut cursor = QueryCursor::new();
-    let mut it = cursor.matches(&injection, tree.root_node(), src.as_bytes());
+    let mut it = cursor.matches(injection, tree.root_node(), src.as_bytes());
     while let Some(m) = it.next() {
         for c in m.captures {
             if !capture_names[c.index as usize].starts_with("injection.content") {
                 continue;
             }
             let node = c.node;
-            let text = String::from_utf8_lossy(&src.as_bytes()[node.start_byte()..node.end_byte()]);
-            if let Some(tree) = inline_parser.parse(text.as_bytes(), None) {
+            let Some(text) = src.get(node.start_byte()..node.end_byte()) else {
+                continue;
+            };
+            // Plain inline content cannot produce any capture from the inline
+            // query; skipping it avoids one tree-sitter parse per paragraph/list item.
+            if !needs_inline_parse(text) {
+                continue;
+            }
+            if let Some(tree) = inline_parser.parse(text, None) {
                 collect(
-                    &inline_query,
+                    inline_query,
                     tree.root_node(),
                     text.as_bytes(),
                     node.start_byte(),
@@ -586,6 +631,17 @@ fn highlight_markdown(src: &str, names: &mut Names, out: &mut Vec<RawSpan>) {
             }
         }
     }
+}
+
+/// Inline grammar highlights only markup constructs (emphasis, code spans,
+/// links, escapes, hard breaks); those need one of these characters or a newline.
+fn needs_inline_parse(text: &str) -> bool {
+    text.chars().any(|ch| {
+        matches!(
+            ch,
+            '*' | '_' | '`' | '[' | ']' | '(' | ')' | '!' | '<' | '>' | '\\' | '~' | '\n'
+        )
+    })
 }
 
 /// Sorts spans, drops exact duplicates, merges adjacent same-capture runs and
@@ -624,13 +680,21 @@ fn normalize(mut spans: Vec<RawSpan>) -> (Vec<RawSpan>, Option<String>) {
 /// units. Without this mapping any file containing non-ASCII text highlights the
 /// wrong tokens after the first multi-byte character.
 fn to_utf16_offsets(spans: Vec<RawSpan>, text: &str) -> Vec<RawSpan> {
-    let bytes = text.len();
+    if text.is_ascii() {
+        return spans;
+    }
+    let max_end = spans.iter().map(|span| span.1 as usize).max().unwrap_or(0);
+    let bytes = max_end.min(text.len());
     let mut map = vec![0u32; bytes + 1];
     let mut utf16 = 0u32;
     for (index, ch) in text.char_indices() {
+        if index >= bytes {
+            break;
+        }
         let width = ch.len_utf8();
-        for offset in 0..width {
-            map[index + offset] = utf16;
+        let until = (index + width).min(bytes + 1);
+        for slot in &mut map[index..until] {
+            *slot = utf16;
         }
         utf16 += ch.len_utf16() as u32;
     }
@@ -739,7 +803,7 @@ pub fn highlight(path: &str, text: &str, language: Option<&str>) -> Highlight {
             } else {
                 run_spec(spec, text, &mut names, &mut spans);
             }
-            if spec.id == "html" && text.to_ascii_lowercase().contains("<script") {
+            if spec.id == "html" && find_ci(text.as_bytes(), b"<script", 0).is_some() {
                 highlight_script_blocks(text, &mut names, &mut spans);
             }
             spec.id

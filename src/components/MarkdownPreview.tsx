@@ -92,6 +92,7 @@ export function MarkdownPreview({
   const [total, setTotal] = useState(0);
   const rangesRef = useRef<Range[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollRaf = useRef<number | null>(null);
 
   const html = useMemo(() => {
     try {
@@ -201,21 +202,32 @@ export function MarkdownPreview({
 
   useEffect(() => () => clearHighlights(), [clearHighlights]);
 
-  // 滚动时把最靠上、且已越过顶部的标题记为当前标题
+  useEffect(
+    () => () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    },
+    [],
+  );
+
+  // 滚动时把最靠上、且已越过顶部的标题记为当前标题；每帧最多算一次
   const onScroll = () => {
     if (performance.now() < suppressUntil.current) return;
-    const host = hostRef.current;
-    const scroller = scrollRef.current;
-    if (!host || !scroller) return;
-    const headings = host.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]");
-    // 用视口坐标比较，避免依赖 offsetParent 是哪一层定位元素
-    const limit = scroller.getBoundingClientRect().top + 48;
-    let heading = "";
-    for (const node of Array.from(headings)) {
-      if (node.getBoundingClientRect().top <= limit) heading = node.id;
-      else break;
-    }
-    if (heading) activeCallback.current?.(heading);
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const host = hostRef.current;
+      const scroller = scrollRef.current;
+      if (!host || !scroller) return;
+      const headings = host.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]");
+      // 用视口坐标比较，避免依赖 offsetParent 是哪一层定位元素
+      const limit = scroller.getBoundingClientRect().top + 48;
+      let heading = "";
+      for (const node of Array.from(headings)) {
+        if (node.getBoundingClientRect().top <= limit) heading = node.id;
+        else break;
+      }
+      if (heading) activeCallback.current?.(heading);
+    });
   };
 
   const step = (direction: 1 | -1) => {

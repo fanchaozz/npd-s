@@ -236,6 +236,9 @@ impl Store {
     }
 
     pub fn save_session(&mut self, session: SessionData) -> Result<(), String> {
+        if self.data.session.as_ref() == Some(&session) {
+            return Ok(());
+        }
         self.data.session = Some(session);
         self.persist()
     }

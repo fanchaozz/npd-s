@@ -65,6 +65,19 @@ fn markdown_merges_block_and_inline() {
 }
 
 #[test]
+fn markdown_inline_markup_still_highlights_after_plain_text_skip() {
+    let src = "[link](https://example.com) and *em* and **strong** and `code` and \\* escape\n\nplain paragraph without markup\n";
+    let h = highlight::highlight("readme.md", src, None);
+    let pairs = capture_snippets("readme.md", src);
+    assert!(pairs.iter().any(|(cap, s)| cap == "text.uri" && s.contains("example.com")), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, _)| cap == "text.emphasis"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, _)| cap == "text.strong"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, _)| cap == "text.literal"), "{pairs:?}");
+    assert!(pairs.iter().any(|(cap, _)| cap == "string.escape"), "{pairs:?}");
+    assert!(!h.spans.is_empty());
+}
+
+#[test]
 fn every_builtin_language_produces_spans() {
     let cases = [
         ("a.json", "{\"a\": 1, \"b\": [true, null]}\n"),

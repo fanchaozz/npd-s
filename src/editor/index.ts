@@ -67,14 +67,16 @@ function captureClasses(capture: string): string {
 
 function buildDecorations(highlight: Highlight, docLength: number): DecorationSet {
   const { spans, captures } = highlight;
+  if (spans.length === 0) return Decoration.none;
+  const marks = captures.map((name) => (name ? Decoration.mark({ class: captureClasses(name) }) : null));
   const ranges = [];
   for (let i = 0; i + 2 < spans.length; i += 3) {
     const from = Math.min(spans[i], docLength);
     const to = Math.min(spans[i + 1], docLength);
     if (from >= to) continue;
-    const name = captures[spans[i + 2]];
-    if (!name) continue;
-    ranges.push(Decoration.mark({ class: captureClasses(name) }).range(from, to));
+    const mark = marks[spans[i + 2]];
+    if (!mark) continue;
+    ranges.push(mark.range(from, to));
   }
   return Decoration.set(ranges, true);
 }

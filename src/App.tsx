@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { EditorView } from "@codemirror/view";
 import { ContextMenu, type MenuItem } from "./components/ContextMenu";
 import { BoardHost } from "./components/BoardHost";
@@ -14,11 +14,12 @@ import { parseOutline, type OutlineEntry } from "./lib/markdown";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { deleteCurrentLines, openGotoLine, openSearchInView, type CursorInfo } from "./editor";
+import { CursorStore } from "./lib/cursorStore";
 import { copyText } from "./lib/clipboard";
 import { BLANK_DRAWIO_XML } from "./lib/drawio";
 import * as ipc from "./lib/ipc";
 import { applySettings, loadSettings, saveSettings, type UserSettings } from "./lib/settings";
-import type { AppData, Highlight, LanguageInfo, OpenTarget, Tab } from "./types";
+import type { AppData, Highlight, LanguageInfo, OpenTarget, SessionData, Tab } from "./types";
 
 const SIDEBAR_KEY = "npds.sidebar.open";
 const WIDTH_KEY = "npds.sidebar.width";
@@ -115,6 +116,56 @@ function readNumber(key: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function collectSession(tabs: Tab[], activeId: string | null, cursorStore: CursorStore): SessionData {
+  const candidates = tabs.filter(
+    (tab) => tab.status === "ready" && (tab.kind === "file" || tab.kind === "untitled"),
+  );
+  const sessionTabs = candidates.map((tab) => {
+    const cursor = cursorStore.get(tab.id);
+    return {
+      path: tab.path,
+      name: tab.name,
+      kind: tab.kind,
+      doc_type: tab.docType,
+      line: cursor?.line,
+      col: cursor?.col,
+      language: tab.language,
+    };
+  });
+  const activeIndex = candidates.findIndex((tab) => tab.id === activeId);
+  return {
+    tabs: sessionTabs,
+    active_index: activeIndex >= 0 ? activeIndex : undefined,
+  };
+}
+
+function CursorStatus({
+  store,
+  activeId,
+  onGoto,
+}: {
+  store: CursorStore;
+  activeId: string | null;
+  onGoto: (id: string) => void;
+}) {
+  const cursor = useSyncExternalStore(store.subscribe, () => store.get(activeId));
+  return (
+    <button
+      type="button"
+      className="status-badge status-cursor-btn"
+      title="点击转到行 (Ctrl+G)"
+      onClick={() => {
+        if (activeId) onGoto(activeId);
+      }}
+    >
+      <span>{`第 ${cursor?.line ?? 1} 行, 第 ${cursor?.col ?? 1} 列`}</span>
+      {cursor && cursor.selectedChars > 0 && (
+        <span className="status-selected">{` (已选 ${cursor.selectedChars} 字符)`}</span>
+      )}
+    </button>
+  );
+}
+
 export default function App() {
   const [data, setData] = useState<AppData>({ recents: [], groups: [] });
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -136,7 +187,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [folderSearch, setFolderSearch] = useState(false);
-  const [cursors, setCursors] = useState<Record<string, CursorInfo>>({});
+  const [cursorStore] = useState(() => new CursorStore());
   const [missingPaths, setMissingPaths] = useState<Set<string>>(new Set());
   const [outlineForced, setOutlineForced] = useState<boolean>(() => localStorage.getItem(OUTLINE_KEY) !== "0");
   const [outlineScroll, setOutlineScroll] = useState<{ id: string; token: number } | null>(null);
@@ -156,70 +207,42 @@ export default function App() {
   const settleTimers = useRef(new Map<string, number>());
   const pendingGroupPath = useRef<string | undefined>(undefined);
   const saveSessionTimer = useRef<number | null>(null);
+  const lastSessionRef = useRef("");
+  const highlightMemo = useRef(new Map<string, { key: string; text: string; highlight: Highlight }>());
+  const activeIdRef = useRef<string | null>(activeId);
 
   tabsRef.current = tabs;
+  activeIdRef.current = activeId;
 
-  // 会话持久化：当 tabs、activeId 或光标变化时防抖保存工作现场
-  useEffect(() => {
+  const scheduleSessionSave = useCallback(() => {
     if (!settings.restoreSession) return;
     if (saveSessionTimer.current) window.clearTimeout(saveSessionTimer.current);
-
     saveSessionTimer.current = window.setTimeout(() => {
-      const sessionTabs = tabsRef.current
-        .filter((t) => t.status === "ready" && (t.kind === "file" || t.kind === "untitled"))
-        .map((t) => {
-          const cur = cursors[t.id];
-          return {
-            path: t.path,
-            name: t.name,
-            kind: t.kind,
-            doc_type: t.docType,
-            line: cur?.line,
-            col: cur?.col,
-            language: t.language,
-          };
-        });
-      const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
-      void ipc
-        .saveSession({
-          tabs: sessionTabs,
-          active_index: activeIndex >= 0 ? activeIndex : undefined,
-        })
-        .catch(() => undefined);
+      const session = collectSession(tabsRef.current, activeIdRef.current, cursorStore);
+      const key = JSON.stringify(session);
+      if (key === lastSessionRef.current) return;
+      lastSessionRef.current = key;
+      void ipc.saveSession(session).catch(() => undefined);
     }, 400);
+  }, [cursorStore, settings.restoreSession]);
 
+  // 会话持久化：tabs / activeId 变化时防抖保存，光标变化由 onCursorChange 触发
+  useEffect(() => {
+    scheduleSessionSave();
     return () => {
       if (saveSessionTimer.current) window.clearTimeout(saveSessionTimer.current);
     };
-  }, [tabs, activeId, cursors, settings.restoreSession]);
+  }, [tabs, activeId, scheduleSessionSave]);
 
   // 窗口关闭或刷新前同步保存会话
   useEffect(() => {
+    if (!settings.restoreSession) return;
     const onBeforeUnload = () => {
-      if (!settings.restoreSession) return;
-      const sessionTabs = tabsRef.current
-        .filter((t) => t.status === "ready" && (t.kind === "file" || t.kind === "untitled"))
-        .map((t) => {
-          const cur = cursors[t.id];
-          return {
-            path: t.path,
-            name: t.name,
-            kind: t.kind,
-            doc_type: t.docType,
-            line: cur?.line,
-            col: cur?.col,
-            language: t.language,
-          };
-        });
-      const activeIndex = tabsRef.current.findIndex((t) => t.id === activeId);
-      void ipc.saveSession({
-        tabs: sessionTabs,
-        active_index: activeIndex >= 0 ? activeIndex : undefined,
-      });
+      void ipc.saveSession(collectSession(tabsRef.current, activeIdRef.current, cursorStore));
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [activeId, cursors, settings.restoreSession]);
+  }, [cursorStore, settings.restoreSession]);
 
   const updateTab = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)));
@@ -247,12 +270,22 @@ export default function App() {
 
   const requestHighlight = useCallback(
     (id: string, text: string, path: string | null, language: string | null) => {
+      const key = `${path ?? "untitled"}\u0000${language ?? "auto"}`;
+      const cached = highlightMemo.current.get(id);
+      if (cached && cached.key === key && cached.text === text) {
+        const tab = tabsRef.current.find((item) => item.id === id);
+        if (tab && tab.highlight !== cached.highlight) {
+          updateTab(id, { highlight: cached.highlight, highlightNote: highlightNote(cached.highlight) });
+        }
+        return;
+      }
       const seq = (seqRef.current.get(id) ?? 0) + 1;
       seqRef.current.set(id, seq);
       ipc
         .highlightText(path ?? "untitled", text, language)
         .then((highlight) => {
           if (seqRef.current.get(id) !== seq) return;
+          highlightMemo.current.set(id, { key, text, highlight });
           updateTab(id, { highlight, highlightNote: highlightNote(highlight) });
         })
         .catch((error) => {
@@ -569,6 +602,8 @@ export default function App() {
     views.current.delete(id);
     boardGetters.current.delete(id);
     seqRef.current.delete(id);
+    highlightMemo.current.delete(id);
+    cursorStore.delete(id);
     window.clearTimeout(settleTimers.current.get(id));
     settleTimers.current.delete(id);
     setActiveId((current) => {
@@ -576,7 +611,7 @@ export default function App() {
       const next = remaining[index] ?? remaining[index - 1];
       return next ? next.id : null;
     });
-  }, []);
+  }, [cursorStore]);
 
   const closeTabs = useCallback(async (idsToClose: string[]) => {
     for (const id of idsToClose) {
@@ -595,6 +630,8 @@ export default function App() {
       views.current.delete(id);
       boardGetters.current.delete(id);
       seqRef.current.delete(id);
+      highlightMemo.current.delete(id);
+      cursorStore.delete(id);
       window.clearTimeout(settleTimers.current.get(id));
       settleTimers.current.delete(id);
     }
@@ -605,7 +642,7 @@ export default function App() {
       if (current && !set.has(current)) return current;
       return remaining.length > 0 ? remaining[0].id : null;
     });
-  }, []);
+  }, [cursorStore]);
 
   const closeOtherTabs = useCallback(
     (targetId: string) => {
@@ -929,9 +966,13 @@ export default function App() {
     [updateTab],
   );
 
-  const onCursorChange = useCallback((id: string, cursor: CursorInfo) => {
-    setCursors((prev) => ({ ...prev, [id]: cursor }));
-  }, []);
+  const onCursorChange = useCallback(
+    (id: string, cursor: CursorInfo) => {
+      cursorStore.set(id, cursor);
+      scheduleSessionSave();
+    },
+    [cursorStore, scheduleSessionSave],
+  );
 
   const onSettledText = useCallback(
     (id: string, text: string) => {
@@ -1092,16 +1133,18 @@ export default function App() {
     setOutlineScroll(null);
   }, [activeId]);
 
+  const activeMarkdown = !!activeTab && isMarkdownTab(activeTab);
+  const activeText = activeTab?.text;
+  const activeReady = activeTab?.status === "ready";
+
   const outline = useMemo<OutlineEntry[]>(() => {
-    if (!activeTab || !isMarkdownTab(activeTab) || activeTab.status !== "ready") return [];
+    if (!activeMarkdown || !activeReady || !activeText) return [];
     try {
-      return parseOutline(activeTab.text);
+      return parseOutline(activeText);
     } catch {
       return [];
     }
-  }, [activeTab]);
-
-  const activeCursor = activeId ? cursors[activeId] : undefined;
+  }, [activeMarkdown, activeReady, activeText]);
 
   const activeDrawioTab = activeTab && activeTab.docType === "drawio" && activeTab.status === "ready" ? activeTab : null;
   const hasDrawioRecent = useMemo(() => {
@@ -1171,6 +1214,7 @@ export default function App() {
           }
 
           if (restoredTabs.length > 0) {
+            cursorStore.setMany(restoredCursors);
             setTabs((prev) => {
               const existingPaths = new Set(prev.map((t) => t.path));
               const fresh = restoredTabs.filter((t) => !existingPaths.has(t.path));
@@ -1181,7 +1225,6 @@ export default function App() {
             } else if (restoredTabs[0]) {
               setActiveId(restoredTabs[0].id);
             }
-            setCursors((prev) => ({ ...prev, ...restoredCursors }));
             for (const tab of restoredTabs) {
               if (tab.docType !== "board" && tab.docType !== "drawio") {
                 requestHighlight(tab.id, tab.text, tab.path, tab.language);
@@ -1761,7 +1804,7 @@ export default function App() {
                     tab={tab}
                     active={tab.id === activeId}
                     highlight={tab.highlight}
-                    initialCursor={cursors[tab.id]}
+                    initialCursor={cursorStore.get(tab.id)}
                     lineWrapping={settings.lineWrapping}
                     tabSize={settings.tabSize}
                     markdown={isMarkdownTab(tab)}
@@ -1830,20 +1873,14 @@ export default function App() {
             </div>
             <div className="status-right">
               {activeTab && activeTab.docType === "text" && (
-                <button
-                  type="button"
-                  className="status-badge status-cursor-btn"
-                  title="点击转到行 (Ctrl+G)"
-                  onClick={() => {
-                    const v = views.current.get(activeTab.id);
-                    if (v) openGotoLine(v);
+                <CursorStatus
+                  store={cursorStore}
+                  activeId={activeId}
+                  onGoto={(id) => {
+                    const view = views.current.get(id);
+                    if (view) openGotoLine(view);
                   }}
-                >
-                  <span>{`第 ${activeCursor?.line ?? 1} 行, 第 ${activeCursor?.col ?? 1} 列`}</span>
-                  {activeCursor && activeCursor.selectedChars > 0 && (
-                    <span className="status-selected">{` (已选 ${activeCursor.selectedChars} 字符)`}</span>
-                  )}
-                </button>
+                />
               )}
               {activeTab && (
                 <>

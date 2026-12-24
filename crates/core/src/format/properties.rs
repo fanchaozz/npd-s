@@ -25,7 +25,7 @@ pub fn format_properties(text: &str) -> String {
         }
 
         if body.starts_with('#') || body.starts_with('!') {
-            out.push_str(body);
+            out.push_str(raw.trim_end());
             out.push('\n');
             continue;
         }
