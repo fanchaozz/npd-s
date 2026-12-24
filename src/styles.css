@@ -777,6 +777,23 @@ body.dragging-group {
   background: var(--accent);
 }
 
+.file-row.dragging-file {
+  opacity: 0.45;
+}
+
+.file-row.reorder-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.file-row.reorder-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+body.dragging-file {
+  user-select: none;
+  cursor: grabbing;
+}
+
 .file-icon-wrap {
   display: flex;
   align-items: center;

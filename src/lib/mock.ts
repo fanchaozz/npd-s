@@ -244,6 +244,23 @@ export async function mockAddToGroup(id: string, path: string): Promise<AppData>
   return saveState(data);
 }
 
+export async function mockReorderGroupItems(id: string, items: string[]): Promise<AppData> {
+  const data = loadState();
+  data.groups = data.groups.map((group) => {
+    if (group.id !== id) return group;
+    const remaining = [...group.items];
+    const ordered: string[] = [];
+    for (const item of items) {
+      const lower = item.toLowerCase();
+      const index = remaining.findIndex((candidate) => candidate.toLowerCase() === lower);
+      if (index >= 0) ordered.push(remaining.splice(index, 1)[0]);
+    }
+    ordered.push(...remaining);
+    return { ...group, items: ordered };
+  });
+  return saveState(data);
+}
+
 export async function mockRemoveFromGroup(id: string, path: string): Promise<AppData> {
   const data = loadState();
   data.groups = data.groups.map((g) => (g.id === id ? { ...g, items: g.items.filter((p) => p !== path) } : g));

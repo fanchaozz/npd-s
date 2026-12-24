@@ -1635,6 +1635,7 @@ export default function App() {
                 onRenameGroup={(id, name) => applyData(ipc.renameGroup(id, name))}
                 onDeleteGroup={(id) => applyData(ipc.deleteGroup(id))}
                 onAddToGroup={(id, path) => applyData(ipc.addToGroup(id, path))}
+                onReorderGroupItems={(id, items) => applyData(ipc.reorderGroupItems(id, items))}
                 onRemoveFromGroup={(id, path) => applyData(ipc.removeFromGroup(id, path))}
                 onForgetRecent={(path) => applyData(ipc.forgetRecent(path))}
                 onClearRecents={() => void clearRecents()}

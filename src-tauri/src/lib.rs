@@ -176,6 +176,11 @@ fn reorder_groups(state: State<'_, AppState>, ids: Vec<String>) -> Result<Data, 
 }
 
 #[tauri::command]
+fn reorder_group_items(state: State<'_, AppState>, id: String, items: Vec<String>) -> Result<Data, String> {
+    result_of(&state.store, |s| s.reorder_group_items(&id, &items))
+}
+
+#[tauri::command]
 fn delete_group(state: State<'_, AppState>, id: String) -> Result<Data, String> {
     result_of(&state.store, |s| s.delete_group(&id))
 }
@@ -332,6 +337,7 @@ pub fn run() {
             rename_group,
             delete_group,
             reorder_groups,
+            reorder_group_items,
             add_to_group,
             remove_from_group,
             save_session,

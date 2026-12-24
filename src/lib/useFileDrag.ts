@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+export interface FileReorderTarget {
+  groupId: string;
+  path: string;
+  after: boolean;
+}
+
 interface DragState {
   path: string;
+  sourceGroupId: string | null;
   x: number;
   y: number;
   targetGroupId: string | null;
+  reorder: FileReorderTarget | null;
+}
+
+interface FileDragHandlers {
+  onDrop: (path: string, groupId: string) => void;
+  onReorder: (groupId: string, path: string, targetPath: string, after: boolean) => void;
 }
 
 const THRESHOLD = 5;
@@ -15,16 +28,22 @@ const THRESHOLD = 5;
  * HTML5 drag-and-drop is unusable once the OS drop target is enabled on Windows,
  * so rows are moved with plain pointer events instead.
  */
-export function useFileDrag(onDrop: (path: string, groupId: string) => void) {
+export function useFileDrag(handlers: FileDragHandlers) {
   const [drag, setDrag] = useState<DragState | null>(null);
-  const origin = useRef<{ path: string; x: number; y: number } | null>(null);
-  const target = useRef<string | null>(null);
+  const origin = useRef<{ path: string; groupId: string | null; x: number; y: number } | null>(null);
+  const target = useRef<{ groupId: string | null; reorder: FileReorderTarget | null }>({
+    groupId: null,
+    reorder: null,
+  });
   const moved = useRef(false);
   const suppressClick = useRef(false);
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   const reset = useCallback(() => {
     origin.current = null;
-    target.current = null;
+    target.current = { groupId: null, reorder: null };
+    moved.current = false;
     setDrag(null);
   }, []);
 
@@ -32,47 +51,90 @@ export function useFileDrag(onDrop: (path: string, groupId: string) => void) {
     const onMove = (event: PointerEvent) => {
       const start = origin.current;
       if (!start) return;
+      if (event.buttons === 0) {
+        onUp();
+        return;
+      }
       if (!moved.current && Math.hypot(event.clientX - start.x, event.clientY - start.y) < THRESHOLD) {
         return;
       }
+      if (!moved.current) document.body.classList.add("dragging-file");
       moved.current = true;
 
       const element = document.elementFromPoint(event.clientX, event.clientY);
-      const group = element?.closest<HTMLElement>("[data-group-id]") ?? null;
-      target.current = group?.dataset.groupId ?? null;
+      const row = element?.closest<HTMLElement>("[data-file-path]") ?? null;
+      const groupElement = element?.closest<HTMLElement>("[data-group-id]") ?? null;
+      let targetGroupId = groupElement?.dataset.groupId ?? null;
+      let reorder: FileReorderTarget | null = null;
+      const rowPath = row?.dataset.filePath ?? null;
+      const rowGroupId = row?.dataset.fileGroup || null;
+
+      if (
+        start.groupId &&
+        rowPath &&
+        rowGroupId === start.groupId &&
+        rowPath.toLowerCase() !== start.path.toLowerCase()
+      ) {
+        const rect = row!.getBoundingClientRect();
+        reorder = {
+          groupId: start.groupId,
+          path: rowPath,
+          after: event.clientY >= rect.top + rect.height / 2,
+        };
+        targetGroupId = null;
+      } else if (start.groupId && targetGroupId === start.groupId) {
+        // Same-group drag over the group header or blank space is a no-op.
+        targetGroupId = null;
+      }
+
+      target.current = { groupId: targetGroupId, reorder };
       setDrag({
         path: start.path,
+        sourceGroupId: start.groupId,
         x: event.clientX,
         y: event.clientY,
-        targetGroupId: target.current,
+        targetGroupId,
+        reorder,
       });
       event.preventDefault();
     };
 
     const onUp = () => {
       const start = origin.current;
-      const groupId = target.current;
+      const drop = target.current;
       const dragged = moved.current;
       suppressClick.current = dragged;
-      moved.current = false;
       reset();
-      if (dragged && start && groupId) onDrop(start.path, groupId);
+      document.body.classList.remove("dragging-file");
+      if (!dragged || !start) return;
+      if (drop.reorder) {
+        const { groupId, path, after } = drop.reorder;
+        handlersRef.current.onReorder(groupId, start.path, path, after);
+      } else if (drop.groupId) {
+        handlersRef.current.onDrop(start.path, drop.groupId);
+      }
+    };
+
+    const onCancel = () => {
+      reset();
+      document.body.classList.remove("dragging-file");
     };
 
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", reset);
+    window.addEventListener("pointercancel", onCancel);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", reset);
+      window.removeEventListener("pointercancel", onCancel);
+      document.body.classList.remove("dragging-file");
     };
-  }, [onDrop, reset]);
+  }, [reset]);
 
-  const startDrag = useCallback((event: React.PointerEvent, path: string) => {
+  const startDrag = useCallback((event: React.PointerEvent, path: string, groupId?: string) => {
     if (event.button !== 0) return;
-    origin.current = { path, x: event.clientX, y: event.clientY };
-    target.current = null;
+    origin.current = { path, groupId: groupId ?? null, x: event.clientX, y: event.clientY };
+    target.current = { groupId: null, reorder: null };
     moved.current = false;
     suppressClick.current = false;
   }, []);

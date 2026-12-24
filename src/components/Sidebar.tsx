@@ -26,6 +26,7 @@ interface SidebarProps {
   onRenameGroup: (id: string, name: string) => void;
   onDeleteGroup: (id: string) => void;
   onAddToGroup: (id: string, path: string) => void;
+  onReorderGroupItems: (id: string, items: string[]) => void;
   onRemoveFromGroup: (id: string, path: string) => void;
   onForgetRecent: (path: string) => void;
   onClearRecents?: () => void;
@@ -166,7 +167,21 @@ export function Sidebar(props: SidebarProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [draftPath, setDraftPath] = useState<string | undefined>(undefined);
-  const fileDrag = useFileDrag((path, groupId) => props.onAddToGroup(groupId, path));
+  const fileDrag = useFileDrag({
+    onDrop: (path, groupId) => props.onAddToGroup(groupId, path),
+    onReorder: (groupId, path, targetPath, after) => {
+      const group = data.groups.find((item) => item.id === groupId);
+      if (!group) return;
+      const from = group.items.findIndex((item) => item.toLowerCase() === path.toLowerCase());
+      if (from < 0) return;
+      const ordered = group.items.filter((_, index) => index !== from);
+      const target = ordered.findIndex((item) => item.toLowerCase() === targetPath.toLowerCase());
+      if (target < 0) return;
+      ordered.splice(after ? target + 1 : target, 0, group.items[from]);
+      if (ordered.every((item, index) => item === group.items[index])) return;
+      props.onReorderGroupItems(groupId, ordered);
+    },
+  });
   const pinnedPaths = new Set(
     data.recents.filter((entry) => entry.pinned).map((entry) => entry.path.toLowerCase()),
   );
@@ -302,16 +317,27 @@ export function Sidebar(props: SidebarProps) {
   /** `nested` 表示「树级视图里的子项」，只有它才隐藏行尾路径。 */
   const fileRow = (path: string, groupId: string | undefined, depth: number, nested: boolean) => {
     const isActive = activePath === path;
+    const drag = fileDrag.drag;
+    const dragging = !!drag && drag.path === path && drag.sourceGroupId === (groupId ?? null);
+    const reorder = drag?.reorder;
+    const reorderClass =
+      reorder && reorder.groupId === groupId && reorder.path === path
+        ? reorder.after
+          ? " reorder-after"
+          : " reorder-before"
+        : "";
     return (
       <li key={`${groupId ?? "recent"}-${path}`}>
         <button
           type="button"
           className={`file-row${isActive ? " active" : ""}${nested ? " nested" : ""}${
             props.missingPaths?.has(path.toLowerCase()) ? " missing" : ""
-          }`}
+          }${dragging ? " dragging-file" : ""}${reorderClass}`}
           style={depth > 0 ? indentStyle(depth, 20) : undefined}
           title={props.missingPaths?.has(path.toLowerCase()) ? `${path}（文件已不存在）` : path}
-          onPointerDown={(event) => fileDrag.startDrag(event, path)}
+          data-file-path={path}
+          data-file-group={groupId ?? ""}
+          onPointerDown={(event) => fileDrag.startDrag(event, path, groupId)}
           onClick={() => {
             if (fileDrag.consumedClick()) return;
             props.onOpen(path);

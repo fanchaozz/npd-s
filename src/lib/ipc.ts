@@ -134,6 +134,12 @@ export async function reorderGroups(ids: string[]): Promise<AppData> {
   return internals ? call<AppData>("reorder_groups", { ids }) : (await mock()).mockReorderGroups(ids);
 }
 
+export async function reorderGroupItems(id: string, items: string[]): Promise<AppData> {
+  return internals
+    ? call<AppData>("reorder_group_items", { id, items })
+    : (await mock()).mockReorderGroupItems(id, items);
+}
+
 export async function deleteGroup(id: string): Promise<AppData> {
   return internals ? call<AppData>("delete_group", { id }) : (await mock()).mockDeleteGroup(id);
 }

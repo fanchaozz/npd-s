@@ -193,3 +193,48 @@ fn groups_can_be_reordered() {
     assert_eq!(names, vec!["b", "c", "a"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn group_items_can_be_reordered_and_persisted() {
+    let dir = std::env::temp_dir().join(format!("npd-reorder-items-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.json");
+
+    let mut store = Store::open(path.clone());
+    let group = store.create_group("g", None).unwrap();
+    for item in ["C:/a/one.txt", "C:/a/two.txt", "C:/a/three.txt"] {
+        store.add_to_group(&group.id, item).unwrap();
+    }
+
+    store
+        .reorder_group_items(
+            &group.id,
+            &[
+                "c:/a/THREE.txt".to_string(),
+                "C:/a/one.txt".to_string(),
+                "C:/a/two.txt".to_string(),
+            ],
+        )
+        .unwrap();
+    let reopened = Store::open(path.clone());
+    assert_eq!(
+        reopened.data().groups[0].items,
+        vec!["C:/a/three.txt", "C:/a/one.txt", "C:/a/two.txt"]
+    );
+
+    // 未列出的条目保持相对顺序补在后面
+    let mut reopened = reopened;
+    reopened
+        .reorder_group_items(&group.id, &["C:/a/one.txt".to_string()])
+        .unwrap();
+    assert_eq!(
+        reopened.data().groups[0].items,
+        vec!["C:/a/one.txt", "C:/a/three.txt", "C:/a/two.txt"]
+    );
+
+    assert!(reopened
+        .reorder_group_items("missing", &["C:/a/one.txt".to_string()])
+        .is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

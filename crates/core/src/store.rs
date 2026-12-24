@@ -224,6 +224,31 @@ impl Store {
         self.persist()
     }
 
+    /// Reorders a group's items to match `items`; any unlisted items keep their
+    /// relative order at the end, and item matching is case-insensitive.
+    pub fn reorder_group_items(&mut self, id: &str, items: &[String]) -> Result<(), String> {
+        let group = self
+            .data
+            .groups
+            .iter_mut()
+            .find(|g| g.id == id)
+            .ok_or_else(|| "分组不存在".to_string())?;
+        let current = group.items.clone();
+        let mut remaining = current.clone();
+        let mut ordered = Vec::with_capacity(remaining.len());
+        for item in items {
+            if let Some(index) = remaining.iter().position(|p| p.eq_ignore_ascii_case(item)) {
+                ordered.push(remaining.remove(index));
+            }
+        }
+        ordered.extend(remaining);
+        if ordered == current {
+            return Ok(());
+        }
+        group.items = ordered;
+        self.persist()
+    }
+
     pub fn remove_from_group(&mut self, id: &str, path: &str) -> Result<(), String> {
         let group = self
             .data
