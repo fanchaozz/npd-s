@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { isDesktop } from "../lib/ipc";
+import { isDesktop, openExternalUrl } from "../lib/ipc";
 import { renderMarkdown } from "../lib/markdown";
 
 interface MarkdownPreviewProps {
@@ -286,7 +286,7 @@ export function MarkdownPreview({
           const anchor = (event.target as HTMLElement).closest("a");
           if (!anchor) return;
           const href = anchor.getAttribute("href") ?? "";
-          if (!href || href.startsWith("http") || href.startsWith("mailto:")) return;
+          if (!href) return;
           if (href.startsWith("#")) {
             event.preventDefault();
             hostRef.current?.querySelector<HTMLElement>(`#${CSS.escape(href.slice(1))}`)?.scrollIntoView({
@@ -295,10 +295,14 @@ export function MarkdownPreview({
             });
             return;
           }
-          const absolute = joinPath(fileDir, href);
-          if (!absolute || !onOpenFile) return;
           event.preventDefault();
-          onOpenFile(absolute);
+          if (/^(https?:|mailto:)/i.test(href)) {
+            void openExternalUrl(href).catch(() => {});
+            return;
+          }
+          if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return;
+          const absolute = joinPath(fileDir, href);
+          if (absolute && onOpenFile) onOpenFile(absolute);
         }}
       >
         <div className="markdown-body" ref={hostRef} dangerouslySetInnerHTML={{ __html: html }} />

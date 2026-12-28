@@ -214,6 +214,14 @@ export async function showInFolder(path: string): Promise<void> {
   await call<void>("show_in_folder", { path });
 }
 
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!internals) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await call<void>("open_external_url", { url });
+}
+
 export async function saveSession(session: import("../types").SessionData): Promise<void> {
   if (!internals) {
     try {

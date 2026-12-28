@@ -253,6 +253,31 @@ fn show_in_folder(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("仅支持打开 http/https/mailto 链接".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn()
+            .map_err(|e| format!("无法打开链接：{e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("不支持的系统".to_string())
+    }
+}
+
+#[tauri::command]
 fn initial_files(files: State<'_, OpenedFromCli>) -> Vec<OpenTarget> {
     files.0.clone()
 }
@@ -343,6 +368,7 @@ pub fn run() {
             save_session,
             get_session,
             show_in_folder,
+            open_external_url,
             search_in_files,
             initial_files
         ])
